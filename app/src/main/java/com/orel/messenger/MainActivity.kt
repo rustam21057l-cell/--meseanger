@@ -23,14 +23,6 @@ import org.unifiedpush.android.connector.UnifiedPush
 import org.unifiedpush.android.connector.data.PushEndpoint
 import org.unifiedpush.android.connector.data.PushMessage
 import android.content.Context
-import androidx.credentials.CredentialManager
-import androidx.credentials.GetCredentialRequest
-import androidx.credentials.CustomCredential
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
-import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
-import java.security.SecureRandom
-import java.security.MessageDigest
-import android.util.Base64
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import androidx.activity.ComponentActivity
@@ -69,7 +61,6 @@ import java.util.UUID
 
 private const val BASE = "https://soojqhqehcsvlqgchynp.supabase.co"
 private const val API_KEY = "sb_publishable_FO37XDPRuW4p-l5nDjQPUw_NfT9n2G3"
-private const val GOOGLE_WEB_CLIENT_ID = "YOUR_WEB_CLIENT_ID.apps.googleusercontent.com"
 private val JSON = "application/json; charset=utf-8".toMediaType()
 
 data class Person(val id:String, val username:String, val displayName:String)
@@ -195,11 +186,6 @@ class Api(context: Context) {
     fun login(username:String,password:String) {
         val email = username.trim().lowercase() + "@login.orel.invalid"
         val j = JSONObject(request("/auth/v1/token?grant_type=password","POST",JSONObject().put("email",email).put("password",password).toString(),false))
-        persistSession(j)
-    }
-    fun loginWithGoogleIdToken(idToken:String,nonce:String) {
-        val payload=JSONObject().put("provider","google").put("id_token",idToken).put("nonce",nonce)
-        val j=JSONObject(request("/auth/v1/token?grant_type=id_token","POST",payload.toString(),false))
         persistSession(j)
     }
     fun search(q:String):List<Person> {
@@ -696,23 +682,6 @@ fun OrelApp() {
                     Spacer(Modifier.height(12.dp))
                     Button(enabled=!busy && username.trim().length>=3 && password.length>=8,onClick={launch { withContext(Dispatchers.IO) { if(register) api.register(username.trim().lowercase(),password,display.ifBlank{username}) else api.login(username.trim().lowercase(),password) }; logged=true }},modifier=Modifier.fillMaxWidth()) { Text(if(register) "Зарегистрироваться" else "Войти") }
                     Spacer(Modifier.height(8.dp))
-                    OutlinedButton(enabled=!busy,onClick={ launch {
-                        val webClientId=GOOGLE_WEB_CLIENT_ID
-                        if(webClientId.isBlank() || webClientId.startsWith("YOUR_")) throw IOException("Сначала нужно добавить Web Client ID Google в настройки проекта")
-                        val rawBytes=ByteArray(32).also { SecureRandom().nextBytes(it) }
-                        val rawNonce=Base64.encodeToString(rawBytes,Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-                        val hashedNonce=MessageDigest.getInstance("SHA-256").digest(rawNonce.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
-                        val option=GetGoogleIdOption.Builder().setFilterByAuthorizedAccounts(false).setServerClientId(webClientId).setNonce(hashedNonce).build()
-                        val request=GetCredentialRequest.Builder().addCredentialOption(option).build()
-                        val result=CredentialManager.create(context).getCredential(context,request)
-                        val credential=result.credential
-                        if(credential is CustomCredential && credential.type==GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                            val google=GoogleIdTokenCredential.createFrom(credential.data)
-                            withContext(Dispatchers.IO) { api.loginWithGoogleIdToken(google.idToken,rawNonce) }
-                            logged=true
-                        } else throw IOException("Google вернул неподдерживаемый тип авторизации")
-                    } },modifier=Modifier.fillMaxWidth()) { Text("Продолжить с Google") }
-                    TextButton(onClick={register=!register}) { Text(if(register) "Уже есть аккаунт? Войти" else "Создать аккаунт") }
                     Text("Вход по логину и паролю. Номер телефона не нужен.",style=MaterialTheme.typography.bodySmall)
                 } else if(active==null) {
                     Button(onClick = {
