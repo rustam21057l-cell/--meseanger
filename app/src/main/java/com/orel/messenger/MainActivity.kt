@@ -812,11 +812,30 @@ fun OrelApp() {
             delay(3000)
         }
     }
-    MaterialTheme(colorScheme=darkColorScheme(
-        primary=remote.color(remote.primaryColor,0xFF69B7FF.toInt()),
-        background=remote.color(remote.backgroundColor,0xFF101820.toInt()),
-        surface=remote.color(remote.surfaceColor,0xFF17232D.toInt())
-    )) {
+    MaterialTheme(
+        colorScheme=darkColorScheme(
+            primary=remote.color(remote.primaryColor,0xFF69B7FF.toInt()),
+            onPrimary=androidx.compose.ui.graphics.Color(0xFF071522),
+            primaryContainer=androidx.compose.ui.graphics.Color(0xFF173B58),
+            onPrimaryContainer=androidx.compose.ui.graphics.Color(0xFFD9F1FF),
+            secondary=androidx.compose.ui.graphics.Color(0xFF9BB4C9),
+            onSecondary=androidx.compose.ui.graphics.Color(0xFF10202D),
+            background=remote.color(remote.backgroundColor,0xFF0A111B.toInt()),
+            onBackground=androidx.compose.ui.graphics.Color(0xFFEAF2FA),
+            surface=remote.color(remote.surfaceColor,0xFF121E2B.toInt()),
+            onSurface=androidx.compose.ui.graphics.Color(0xFFEAF2FA),
+            surfaceVariant=androidx.compose.ui.graphics.Color(0xFF1D2B3A),
+            onSurfaceVariant=androidx.compose.ui.graphics.Color(0xFFA7B8C9),
+            outline=androidx.compose.ui.graphics.Color(0xFF34485B),
+            surfaceTint=remote.color(remote.primaryColor,0xFF69B7FF.toInt())
+        ),
+        typography=Typography(
+            headlineLarge=MaterialTheme.typography.headlineLarge.copy(fontWeight=androidx.compose.ui.text.font.FontWeight.Bold),
+            headlineMedium=MaterialTheme.typography.headlineMedium.copy(fontWeight=androidx.compose.ui.text.font.FontWeight.Bold),
+            titleLarge=MaterialTheme.typography.titleLarge.copy(fontWeight=androidx.compose.ui.text.font.FontWeight.SemiBold),
+            titleMedium=MaterialTheme.typography.titleMedium.copy(fontWeight=androidx.compose.ui.text.font.FontWeight.SemiBold)
+        )
+    ) {
         if(showBlockedUsers) AlertDialog(
             onDismissRequest={showBlockedUsers=false},title={Text("Заблокированные")},
             text={Column { if(blockedPeople.isEmpty()) Text("Список пуст") else blockedPeople.forEach{p->Row(verticalAlignment=Alignment.CenterVertically){Text("@"+p.username,modifier=Modifier.weight(1f));TextButton(onClick={launch { withContext(Dispatchers.IO){api.unblockUser(p.id)}; blockedPeople=blockedPeople.filter{it.id!=p.id} }}){Text("Разблокировать")}}} }},
@@ -915,11 +934,14 @@ fun OrelApp() {
                             ) { Text(if(downloadingUpdate) "Загрузка…" else "Обновить") }
                         }
                     },
-                    colors=TopAppBarDefaults.topAppBarColors(containerColor=MaterialTheme.colorScheme.surface)
+                    colors=TopAppBarDefaults.topAppBarColors(
+                        containerColor=MaterialTheme.colorScheme.background,
+                        scrolledContainerColor=MaterialTheme.colorScheme.surface
+                    )
                 )
             }
         ) { pad ->
-            Column(Modifier.fillMaxSize().padding(pad).padding(16.dp)) {
+            Column(Modifier.fillMaxSize().padding(pad).padding(horizontal=18.dp, vertical=14.dp)) {
                 if(!sessionChecked) {
                     Box(Modifier.fillMaxSize(), contentAlignment=Alignment.Center) { CircularProgressIndicator() }
                 } else if(!logged) {
@@ -965,8 +987,8 @@ fun OrelApp() {
                         item {
                             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("Чаты",style=MaterialTheme.typography.headlineMedium)
-                                    Text("Твои разговоры в одном месте",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("Твои чаты",style=MaterialTheme.typography.headlineMedium)
+                                    Text("Все важные разговоры рядом",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 FilledTonalButton(onClick={showProfileEditor=true}) { Text("Профиль") }
                             }
@@ -979,7 +1001,13 @@ fun OrelApp() {
                                 leadingIcon={Text("⌕",style=MaterialTheme.typography.headlineSmall)},
                                 trailingIcon={IconButton(enabled=query.isNotBlank()&&!busy,onClick={launch { people=withContext(Dispatchers.IO){api.search(query)} }}) { Text("Найти") }},
                                 singleLine=true,
-                                shape=MaterialTheme.shapes.extraLarge
+                                shape=androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
+                                colors=OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor=MaterialTheme.colorScheme.primary,
+                                    unfocusedBorderColor=MaterialTheme.colorScheme.outline.copy(alpha=0.45f),
+                                    focusedContainerColor=MaterialTheme.colorScheme.surfaceVariant,
+                                    unfocusedContainerColor=MaterialTheme.colorScheme.surfaceVariant
+                                )
                             )
                         }
                         item {
@@ -1064,8 +1092,9 @@ fun OrelApp() {
                         items(chats) { c ->
                             Card(
                                 colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),
-                                shape=MaterialTheme.shapes.large,
-                                modifier=Modifier.clickable { active=c }
+                                shape=androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
+                                elevation=CardDefaults.cardElevation(defaultElevation=2.dp, pressedElevation=5.dp),
+                                modifier=Modifier.fillMaxWidth().clickable { active=c }
                             ) {
                                 ListItem(
                                     leadingContent={
@@ -1120,10 +1149,15 @@ if(currentCallId!=null) Card(modifier=Modifier.fillMaxWidth().padding(bottom=8.d
                         items(messages) { m ->
                             Row(Modifier.fillMaxWidth(),horizontalArrangement=if(m.sender==api.userId) Arrangement.End else Arrangement.Start) {
                                 Surface(
-                                    color=if(m.sender==api.userId) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                    shape=MaterialTheme.shapes.extraLarge,
-                                    tonalElevation=if(m.sender==api.userId) 1.dp else 2.dp,
-                                    modifier=Modifier.widthIn(max=320.dp).padding(vertical=3.dp)
+                                    color=if(m.sender==api.userId) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                    shape=androidx.compose.foundation.shape.RoundedCornerShape(
+                                        topStart=20.dp, topEnd=20.dp,
+                                        bottomEnd=if(m.sender==api.userId) 7.dp else 20.dp,
+                                        bottomStart=if(m.sender==api.userId) 20.dp else 7.dp
+                                    ),
+                                    tonalElevation=if(m.sender==api.userId) 2.dp else 0.dp,
+                                    shadowElevation=if(m.sender==api.userId) 2.dp else 0.dp,
+                                    modifier=Modifier.widthIn(max=320.dp).padding(vertical=4.dp)
                                 ) {
                                     Column(Modifier.padding(horizontal=14.dp, vertical=10.dp)) {
                                         var attachmentUrl by remember(m.id) { mutableStateOf<String?>(null) }
@@ -1188,8 +1222,10 @@ if(currentCallId!=null) Card(modifier=Modifier.fillMaxWidth().padding(bottom=8.d
                     }
                     Surface(
                         color=MaterialTheme.colorScheme.surface,
-                        shape=MaterialTheme.shapes.extraLarge,
-                        tonalElevation=3.dp,
+                        shape=androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+                        tonalElevation=4.dp,
+                        shadowElevation=3.dp,
+                        border=androidx.compose.foundation.BorderStroke(1.dp,MaterialTheme.colorScheme.outline.copy(alpha=0.45f)),
                         modifier=Modifier.fillMaxWidth()
                     ) {
                     Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.padding(horizontal=4.dp,vertical=4.dp)) {
