@@ -814,20 +814,52 @@ fun OrelApp() {
             }) { Text(destination.title) } } }},
             confirmButton={TextButton(onClick={forwardingMessage=null}) { Text("Отмена") }}
         )
-        Scaffold(topBar={ TopAppBar(title={ Text(if(active!=null) active!!.title else remote.appName, color=MaterialTheme.colorScheme.onSurface) }, navigationIcon={ if(active!=null) IconButton(onClick={active=null}) { Icon(Icons.Default.ArrowBack,"Назад") } }) }) { pad ->
+        Scaffold(
+            containerColor=MaterialTheme.colorScheme.background,
+            topBar={
+                TopAppBar(
+                    title={
+                        Column {
+                            Text(if(active!=null) active!!.title else remote.appName, color=MaterialTheme.colorScheme.onSurface, style=MaterialTheme.typography.titleLarge)
+                            if(active==null && logged) Text("Сообщения",color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.labelSmall)
+                        }
+                    },
+                    navigationIcon={ if(active!=null) IconButton(onClick={active=null}) { Icon(Icons.Default.ArrowBack,"Назад") } },
+                    colors=TopAppBarDefaults.topAppBarColors(containerColor=MaterialTheme.colorScheme.surface)
+                )
+            }
+        ) { pad ->
             Column(Modifier.fillMaxSize().padding(pad).padding(16.dp)) {
                 if(!sessionChecked) {
                     Box(Modifier.fillMaxSize(), contentAlignment=Alignment.Center) { CircularProgressIndicator() }
                 } else if(!logged) {
-                    Text(if(register) remote.registerTitle else remote.loginTitle, style=MaterialTheme.typography.headlineMedium)
-                    Spacer(Modifier.height(16.dp))
-                    if(register) OutlinedTextField(display,{display=it},label={Text("Имя")},modifier=Modifier.fillMaxWidth())
-                    OutlinedTextField(username,{username=it},label={Text("Логин")},modifier=Modifier.fillMaxWidth())
-                    OutlinedTextField(password,{password=it},label={Text("Пароль (от 8 символов)")},visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),modifier=Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(12.dp))
-                    Button(enabled=!busy && username.trim().length>=3 && password.length>=8,onClick={launch { withContext(Dispatchers.IO) { if(register) api.register(username.trim().lowercase(),password,display.ifBlank{username}) else api.login(username.trim().lowercase(),password) }; logged=true }},modifier=Modifier.fillMaxWidth()) { Text(if(register) "Зарегистрироваться" else "Войти") }
-                    Spacer(Modifier.height(8.dp))
-                    Text("Вход по логину и паролю. Номер телефона не нужен.",style=MaterialTheme.typography.bodySmall)
+                    Box(Modifier.fillMaxSize(), contentAlignment=Alignment.Center) {
+                        Surface(
+                            modifier=Modifier.fillMaxWidth().padding(horizontal=4.dp),
+                            color=MaterialTheme.colorScheme.surface,
+                            shape=MaterialTheme.shapes.extraLarge,
+                            tonalElevation=4.dp
+                        ) {
+                            Column(Modifier.padding(24.dp), verticalArrangement=Arrangement.spacedBy(14.dp)) {
+                                Text("🦅", style=MaterialTheme.typography.displayMedium)
+                                Text(if(register) remote.registerTitle else "С возвращением", style=MaterialTheme.typography.headlineLarge)
+                                Text("ОРЁЛ · мессенджер для своих", color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                if(register) OutlinedTextField(display,{display=it},label={Text("Как тебя называть")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                                OutlinedTextField(username,{username=it},label={Text("Логин")},placeholder={Text("Твой логин")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                                OutlinedTextField(password,{password=it},label={Text("Пароль")},placeholder={Text("Минимум 8 символов")},visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),singleLine=true,modifier=Modifier.fillMaxWidth())
+                                Button(
+                                    enabled=!busy && username.trim().length>=3 && password.length>=8,
+                                    onClick={launch { withContext(Dispatchers.IO) { if(register) api.register(username.trim().lowercase(),password,display.ifBlank{username}) else api.login(username.trim().lowercase(),password) }; logged=true }},
+                                    modifier=Modifier.fillMaxWidth().height(54.dp),
+                                    shape=MaterialTheme.shapes.extraLarge
+                                ) { Text(if(register) "Создать аккаунт" else "Войти", style=MaterialTheme.typography.titleMedium) }
+                                TextButton(onClick={register=!register; error=""},modifier=Modifier.align(Alignment.CenterHorizontally)) {
+                                    Text(if(register) "Уже есть аккаунт? Войти" else "Нет аккаунта? Зарегистрироваться")
+                                }
+                                Text("Вход по логину и паролю. Номер телефона не нужен.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
                 } else if(active==null) {
                     Button(onClick = {
                         if(Build.VERSION.SDK_INT>=33 && ContextCompat.checkSelfPermission(context,android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
