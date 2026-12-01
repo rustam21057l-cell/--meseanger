@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /auth/
+Disallow: /settings/
+Sitemap: https://rustam21057l-cell.github.io/--meseanger/sitemap.xml
