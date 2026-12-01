@@ -601,7 +601,9 @@ fun OrelApp() {
                 val read=withContext(Dispatchers.IO){api.readByOthers(fresh.filter{it.sender==api.userId}.map{it.id})}
                 val reactions=withContext(Dispatchers.IO){api.reactionSummaries(fresh.map{it.id})}
                 messages=fresh.map{it.copy(read=it.id in read,reactions=reactions[it.id]?:"")}
-                withContext(Dispatchers.IO) { fresh.filter{it.sender!=api.userId}.forEach{api.markRead(it.id)} }
+                val newlyRead=fresh.filter{it.sender!=api.userId && it.id !in readMarkedIds}
+                withContext(Dispatchers.IO) { newlyRead.forEach{api.markRead(it.id)} }
+                readMarkedIds=readMarkedIds+newlyRead.map{it.id}
             } catch(e:Exception){ error=e.message ?: "Ошибка" }
             delay(3000)
         }
