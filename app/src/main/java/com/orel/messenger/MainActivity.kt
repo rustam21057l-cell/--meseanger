@@ -844,6 +844,15 @@ fun OrelApp() {
                                 Text("🦅", style=MaterialTheme.typography.displayMedium)
                                 Text(if(register) remote.registerTitle else "С возвращением", style=MaterialTheme.typography.headlineLarge)
                                 Text("ОРЁЛ · мессенджер для своих", color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                                    if(register) {
+                                        Button(onClick={register=true; error=""},modifier=Modifier.weight(1f).height(48.dp),shape=MaterialTheme.shapes.large) { Text("Создать аккаунт") }
+                                        OutlinedButton(onClick={register=false; error=""},modifier=Modifier.weight(1f).height(48.dp),shape=MaterialTheme.shapes.large) { Text("Войти") }
+                                    } else {
+                                        OutlinedButton(onClick={register=true; error=""},modifier=Modifier.weight(1f).height(48.dp),shape=MaterialTheme.shapes.large) { Text("Создать аккаунт") }
+                                        Button(onClick={register=false; error=""},modifier=Modifier.weight(1f).height(48.dp),shape=MaterialTheme.shapes.large) { Text("Войти") }
+                                    }
+                                }
                                 if(register) OutlinedTextField(display,{display=it},label={Text("Как тебя называть")},singleLine=true,modifier=Modifier.fillMaxWidth())
                                 OutlinedTextField(username,{username=it},label={Text("Логин")},placeholder={Text("Твой логин")},singleLine=true,modifier=Modifier.fillMaxWidth())
                                 OutlinedTextField(password,{password=it},label={Text("Пароль")},placeholder={Text("Минимум 8 символов")},visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),singleLine=true,modifier=Modifier.fillMaxWidth())
@@ -853,9 +862,6 @@ fun OrelApp() {
                                     modifier=Modifier.fillMaxWidth().height(54.dp),
                                     shape=MaterialTheme.shapes.extraLarge
                                 ) { Text(if(register) "Создать аккаунт" else "Войти", style=MaterialTheme.typography.titleMedium) }
-                                TextButton(onClick={register=!register; error=""},modifier=Modifier.align(Alignment.CenterHorizontally)) {
-                                    Text(if(register) "Уже есть аккаунт? Войти" else "Нет аккаунта? Зарегистрироваться")
-                                }
                                 Text("Вход по логину и паролю. Номер телефона не нужен.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
@@ -1023,8 +1029,13 @@ fun OrelApp() {
                     LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                         items(messages) { m ->
                             Row(Modifier.fillMaxWidth(),horizontalArrangement=if(m.sender==api.userId) Arrangement.End else Arrangement.Start) {
-                                Surface(color=if(m.sender==api.userId) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,shape=MaterialTheme.shapes.large,modifier=Modifier.padding(vertical=4.dp)) {
-                                    Column(Modifier.padding(12.dp)) {
+                                Surface(
+                                    color=if(m.sender==api.userId) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                                    shape=MaterialTheme.shapes.extraLarge,
+                                    tonalElevation=if(m.sender==api.userId) 1.dp else 2.dp,
+                                    modifier=Modifier.widthIn(max=320.dp).padding(vertical=3.dp)
+                                ) {
+                                    Column(Modifier.padding(horizontal=14.dp, vertical=10.dp)) {
                                         var attachmentUrl by remember(m.id) { mutableStateOf<String?>(null) }
                                         var audioPlayer by remember(m.id) { mutableStateOf<MediaPlayer?>(null) }
                                         LaunchedEffect(m.attachmentPath) {
@@ -1050,7 +1061,7 @@ fun OrelApp() {
                                             Text("↳ "+(replied?.body ?: "Ответ на сообщение").take(70),style=MaterialTheme.typography.labelSmall)
                                         }
                                         if(m.forwardedFromId!=null) Text("Переслано",style=MaterialTheme.typography.labelSmall)
-                                        if(m.body.isNotBlank() && m.attachmentPath==null) Text(m.body)
+                                        if(m.body.isNotBlank() && m.attachmentPath==null) Text(m.body,style=MaterialTheme.typography.bodyLarge)
                                         else if(m.attachmentPath!=null) Text(m.body,style=MaterialTheme.typography.bodySmall)
                                         if(m.editedAt!=null) Text("изменено",style=MaterialTheme.typography.labelSmall)
                                         Row(horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -1085,7 +1096,13 @@ fun OrelApp() {
                         Text("Редактирование",modifier=Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
                         TextButton(onClick={editingMessage=null; draft=""}) { Text("Отмена") }
                     }
-                    Row(verticalAlignment=Alignment.CenterVertically) {
+                    Surface(
+                        color=MaterialTheme.colorScheme.surface,
+                        shape=MaterialTheme.shapes.extraLarge,
+                        tonalElevation=3.dp,
+                        modifier=Modifier.fillMaxWidth()
+                    ) {
+                    Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.padding(horizontal=4.dp,vertical=4.dp)) {
                         IconButton(enabled=!busy,onClick={photoUri.value=createMediaUri(false); photoUri.value?.let{photoPicker.launch(it)}}) { Text("📷") }
                         IconButton(enabled=!busy,onClick={videoUri.value=createMediaUri(true); videoUri.value?.let{videoPicker.launch(it)}}) { Text("🎥") }
                         IconButton(enabled=!busy,onClick={
@@ -1110,6 +1127,7 @@ fun OrelApp() {
                                 api.messages(chatId)
                             } }
                         }) { Icon(Icons.Default.Send,if(editingMessage!=null) "Сохранить" else "Отправить") }
+                    }
                     }
                 }
                 if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
