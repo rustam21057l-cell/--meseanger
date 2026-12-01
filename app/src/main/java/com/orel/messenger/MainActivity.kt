@@ -425,6 +425,7 @@ fun OrelApp() {
     var busy by remember { mutableStateOf(false) }; var error by remember { mutableStateOf("") }
     var people by remember { mutableStateOf(listOf<Person>()) }; var chats by remember { mutableStateOf(listOf<Chat>()) }
     var active by remember { mutableStateOf<Chat?>(null) }; var messages by remember { mutableStateOf(listOf<Message>()) }
+    var readMarkedIds by remember { mutableStateOf(setOf<String>()) }
     var replyTo by remember { mutableStateOf<Message?>(null) }
     var editingMessage by remember { mutableStateOf<Message?>(null) }
     var forwardingMessage by remember { mutableStateOf<Message?>(null) }
