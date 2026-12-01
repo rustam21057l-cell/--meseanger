@@ -1,0 +1,196 @@
+package com.orel.messenger
+
+import android.os.Bundle
+import android.content.Context
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.*
+import okhttp3.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+
+private const val BASE = "https://soojqhqehcsvlqgchynp.supabase.co"
+private const val API_KEY = "sb_publishable_FO37XDPRuW4p-l5nDjQPUw_NfT9n2G3"
+private val JSON = "application/json; charset=utf-8".toMediaType()
+
+data class Person(val id:String, val username:String, val displayName:String)
+data class Chat(val id:String, val title:String)
+data class Message(val id:String, val sender:String, val body:String, val time:String)
+
+class Api(context: Context) {
+    private val client = OkHttpClient.Builder()
+        .callTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
+        .build()
+    private val securePrefs = EncryptedSharedPreferences.create(
+        context,
+        "orel_secure_session",
+        MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
+        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+    )
+    var accessToken: String? = null
+    var userId: String? = null
+    private fun persistSession(j: JSONObject) {
+        accessToken = j.optString("access_token").takeIf { it.isNotBlank() }
+        userId = j.optJSONObject("user")?.optString("id")?.takeIf { !it.isNullOrBlank() } ?: userId
+        securePrefs.edit()
+            .putString("refresh_token", j.optString("refresh_token").takeIf { it.isNotBlank() })
+            .putString("user_id", userId)
+            .apply()
+    }
+    fun restoreSession(): Boolean {
+        val refresh = securePrefs.getString("refresh_token", null) ?: return false
+        userId = securePrefs.getString("user_id", null)
+        return try {
+            val j = JSONObject(request("/auth/v1/token?grant_type=refresh_token", "POST", JSONObject().put("refresh_token", refresh).toString(), false))
+            persistSession(j)
+            accessToken != null && userId != null
+        } catch (_: Exception) {
+            securePrefs.edit().clear().apply()
+            accessToken = null; userId = null
+            false
+        }
+    }
+    fun signOut() {
+        try { request("/auth/v1/logout", "POST", "{}", true) } catch (_: Exception) {}
+        securePrefs.edit().clear().apply()
+        accessToken = null; userId = null
+    }
+    private fun request(path:String, method:String="GET", body:String?=null, auth:Boolean=true): String {
+        val b = Request.Builder().url(BASE + path).header("apikey", API_KEY).header("Accept","application/json")
+        if (auth && accessToken != null) b.header("Authorization","Bearer $accessToken")
+        if (body != null) b.header("Content-Type","application/json").method(method, body.toRequestBody(JSON))
+        else b.method(method, if(method=="GET") null else ByteArray(0).toRequestBody(null))
+        client.newCall(b.build()).execute().use { r ->
+            val s = r.body?.string().orEmpty()
+            if (!r.isSuccessful) {
+                val msg = try { JSONObject(s).optString("msg", JSONObject(s).optString("message", s)) } catch (_:Exception) { s }
+                throw IOException(msg.ifBlank { "HTTP ${r.code}" })
+            }
+            return s
+        }
+    }
+    fun register(username:String,password:String,display:String) {
+        request("/functions/v1/orel-register","POST", JSONObject().put("username",username).put("password",password).put("display_name",display).toString(),false)
+        login(username,password)
+    }
+    fun login(username:String,password:String) {
+        val email = username.trim().lowercase() + "@login.orel.invalid"
+        val j = JSONObject(request("/auth/v1/token?grant_type=password","POST",JSONObject().put("email",email).put("password",password).toString(),false))
+        persistSession(j)
+    }
+    fun search(q:String):List<Person> {
+        val enc = java.net.URLEncoder.encode(q.trim(),"UTF-8").replace("+", "%20")
+        val a=JSONArray(request("/rest/v1/profiles?select=id,username,display_name&username=ilike.*$enc*&limit=30"))
+        return (0 until a.length()).map { val x=a.getJSONObject(it); Person(x.getString("id"),x.getString("username"),x.optString("display_name")) }.filter { it.id != userId }
+    }
+    fun openChat(other:String):String = request("/rest/v1/rpc/create_direct_conversation","POST",JSONObject().put("p_other_user_id",other).toString()).let { it.trim().removeSurrounding("\"") }
+    fun chats():List<Chat> {
+        val uid=userId ?: return emptyList()
+        val m=JSONArray(request("/rest/v1/conversation_members?select=conversation_id&user_id=eq.$uid"))
+        val ids=(0 until m.length()).map { m.getJSONObject(it).getString("conversation_id") }.distinct()
+        if(ids.isEmpty()) return emptyList()
+        val filter=ids.joinToString(",","(",")")
+        val a=JSONArray(request("/rest/v1/conversations?select=id,title,is_group&id=in.$filter&order=created_at.desc"))
+        return (0 until a.length()).map { val x=a.getJSONObject(it); Chat(x.getString("id"),x.optString("title","Чат")) }
+    }
+    fun messages(chat:String):List<Message> {
+        val a=JSONArray(request("/rest/v1/messages?select=id,sender_id,body,created_at&conversation_id=eq.$chat&order=created_at.asc&limit=200"))
+        return (0 until a.length()).map { val x=a.getJSONObject(it); Message(x.getString("id"),x.getString("sender_id"),x.getString("body"),x.optString("created_at")) }
+    }
+    fun send(chat:String,body:String) {
+        request("/rest/v1/messages","POST",JSONObject().put("conversation_id",chat).put("sender_id",userId).put("body",body).toString())
+    }
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState:Bundle?) { super.onCreate(savedInstanceState); setContent { OrelApp() } }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun OrelApp() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val api= remember { Api(context.applicationContext) }
+    val scope= rememberCoroutineScope()
+    var username by remember { mutableStateOf("") }; var password by remember { mutableStateOf("") }; var display by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }; var draft by remember { mutableStateOf("") }
+    var logged by remember { mutableStateOf(false) }; var register by remember { mutableStateOf(false) }
+    var sessionChecked by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }; var error by remember { mutableStateOf("") }
+    var people by remember { mutableStateOf(listOf<Person>()) }; var chats by remember { mutableStateOf(listOf<Chat>()) }
+    var active by remember { mutableStateOf<Chat?>(null) }; var messages by remember { mutableStateOf(listOf<Message>()) }
+    fun launch(block:suspend ()->Unit) { scope.launch { busy=true; error=""; try { block() } catch(e:Exception){ error=e.message ?: "Ошибка" } finally { busy=false } } }
+    LaunchedEffect(Unit) {
+        launch { logged = withContext(Dispatchers.IO) { api.restoreSession() }; sessionChecked = true }
+    }
+    LaunchedEffect(logged) { if(logged) launch { chats=withContext(Dispatchers.IO) { api.chats() } } }
+    LaunchedEffect(active?.id) {
+        val id=active?.id ?: return@LaunchedEffect
+        while(true) { try { messages=withContext(Dispatchers.IO){api.messages(id)} } catch(e:Exception){ error=e.message ?: "Ошибка" }; delay(3000) }
+    }
+    MaterialTheme(colorScheme=darkColorScheme(primary=androidx.compose.ui.graphics.Color(0xFF69B7FF), background=androidx.compose.ui.graphics.Color(0xFF101820), surface=androidx.compose.ui.graphics.Color(0xFF17232D))) {
+        Scaffold(topBar={ TopAppBar(title={ Text(if(active!=null) active!!.title else "ОРЁЛ", color=MaterialTheme.colorScheme.onSurface) }, navigationIcon={ if(active!=null) IconButton(onClick={active=null}) { Icon(Icons.Default.ArrowBack,"Назад") } }) }) { pad ->
+            Column(Modifier.fillMaxSize().padding(pad).padding(16.dp)) {
+                if(!sessionChecked) {
+                    Box(Modifier.fillMaxSize(), contentAlignment=Alignment.Center) { CircularProgressIndicator() }
+                } else if(!logged) {
+                    Text(if(register) "Создать аккаунт" else "Войти", style=MaterialTheme.typography.headlineMedium)
+                    Spacer(Modifier.height(16.dp))
+                    if(register) OutlinedTextField(display,{display=it},label={Text("Имя")},modifier=Modifier.fillMaxWidth())
+                    OutlinedTextField(username,{username=it},label={Text("Логин")},modifier=Modifier.fillMaxWidth())
+                    OutlinedTextField(password,{password=it},label={Text("Пароль (от 8 символов)")},visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),modifier=Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(12.dp))
+                    Button(enabled=!busy && username.trim().length>=3 && password.length>=8,onClick={launch { withContext(Dispatchers.IO) { if(register) api.register(username.trim().lowercase(),password,display.ifBlank{username}) else api.login(username.trim().lowercase(),password) }; logged=true }},modifier=Modifier.fillMaxWidth()) { Text(if(register) "Зарегистрироваться" else "Войти") }
+                    TextButton(onClick={register=!register}) { Text(if(register) "Уже есть аккаунт? Войти" else "Создать аккаунт") }
+                    Text("Вход по логину и паролю. Номер телефона не нужен.",style=MaterialTheme.typography.bodySmall)
+                } else if(active==null) {
+                    OutlinedTextField(query,{query=it},label={Text("Найти пользователя по логину")},modifier=Modifier.fillMaxWidth(),trailingIcon={ TextButton(onClick={launch { people=withContext(Dispatchers.IO) { api.search(query) } }}) { Text("Найти") } })
+                    if(people.isNotEmpty()) {
+                        Text("Пользователи",style=MaterialTheme.typography.titleMedium)
+                        people.forEach { p -> ListItem(headlineContent={Text(p.displayName.ifBlank{p.username})}, supportingContent={Text("@${p.username}")}, modifier=Modifier.clickable { launch { val id=withContext(Dispatchers.IO) { api.openChat(p.id) }; chats=withContext(Dispatchers.IO) { api.chats() }; active=chats.firstOrNull{it.id==id} ?: Chat(id,"Чат с @${p.username}") } }) }
+                    }
+                    Spacer(Modifier.height(8.dp)); Text("Мои чаты",style=MaterialTheme.typography.titleMedium)
+                    LazyColumn { items(chats) { c -> ListItem(headlineContent={Text(c.title)},modifier=Modifier.clickable { active=c }) } }
+                    TextButton(onClick={launch { withContext(Dispatchers.IO) { api.signOut() }; logged=false; chats=emptyList(); people=emptyList(); active=null }}) { Text("Выйти") }
+                } else {
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                        items(messages) { m ->
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=if(m.sender==api.userId) Arrangement.End else Arrangement.Start) {
+                                Surface(color=if(m.sender==api.userId) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,shape=MaterialTheme.shapes.large,modifier=Modifier.padding(vertical=4.dp)) {
+                                    Text(m.body,Modifier.padding(12.dp))
+                                }
+                            }
+                        }
+                    }
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        OutlinedTextField(draft,{draft=it},modifier=Modifier.weight(1f),placeholder={Text("Сообщение…")},maxLines=4)
+                        IconButton(enabled=draft.isNotBlank()&&!busy,onClick={val text=draft; val chatId=active!!.id; draft=""; launch { messages=withContext(Dispatchers.IO) { api.send(chatId,text); api.messages(chatId) } }}) { Icon(Icons.Default.Send,"Отправить") }
+                    }
+                }
+                if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(top=8.dp))
+            }
+        }
+    }
+}
