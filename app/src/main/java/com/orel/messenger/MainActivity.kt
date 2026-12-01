@@ -1,6 +1,9 @@
 package com.orel.messenger
 
 import android.os.Bundle
+import android.net.Uri
+import android.content.Intent
+import android.provider.OpenableColumns
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
@@ -14,6 +17,8 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,6 +41,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.util.UUID
 
 private const val BASE = "https://soojqhqehcsvlqgchynp.supabase.co"
 private const val API_KEY = "sb_publishable_FO37XDPRuW4p-l5nDjQPUw_NfT9n2G3"
@@ -43,7 +49,7 @@ private val JSON = "application/json; charset=utf-8".toMediaType()
 
 data class Person(val id:String, val username:String, val displayName:String)
 data class Chat(val id:String, val title:String)
-data class Message(val id:String, val sender:String, val body:String, val time:String)
+data class Message(val id:String, val sender:String, val body:String, val time:String, val type:String="text", val attachmentPath:String?=null, val attachmentName:String?=null, val attachmentMime:String?=null, val attachmentSize:Long=0)
 data class RemoteSection(val title:String, val body:String)
 data class RemoteConfig(
     val appName:String = "ОРЁЛ",
@@ -183,11 +189,52 @@ class Api(context: Context) {
         return (0 until a.length()).map { val x=a.getJSONObject(it); Chat(x.getString("id"),x.optString("title","Чат")) }
     }
     fun messages(chat:String):List<Message> {
-        val a=JSONArray(request("/rest/v1/messages?select=id,sender_id,body,created_at&conversation_id=eq.$chat&order=created_at.asc&limit=200"))
-        return (0 until a.length()).map { val x=a.getJSONObject(it); Message(x.getString("id"),x.getString("sender_id"),x.getString("body"),x.optString("created_at")) }
+        val a=JSONArray(request("/rest/v1/messages?select=id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size&conversation_id=eq.$chat&order=created_at.asc&limit=200"))
+        return (0 until a.length()).map { val x=a.getJSONObject(it); Message(
+            x.getString("id"),x.getString("sender_id"),x.optString("body"),x.optString("created_at"),
+            x.optString("message_type","text"),x.optString("attachment_path").takeIf{v->v.isNotBlank()},
+            x.optString("attachment_name").takeIf{v->v.isNotBlank()},x.optString("attachment_mime").takeIf{v->v.isNotBlank()},
+            x.optLong("attachment_size",0)
+        ) }
     }
     fun send(chat:String,body:String) {
         request("/rest/v1/messages","POST",JSONObject().put("conversation_id",chat).put("sender_id",userId).put("body",body).toString())
+    }
+    fun sendAttachment(chat:String,uri:Uri,context:Context) {
+        val resolver=context.contentResolver
+        val mime=resolver.getType(uri) ?: "application/octet-stream"
+        var name="file"
+        resolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use { cur ->
+            if(cur.moveToFirst()) name=cur.getString(0) ?: name
+        }
+        name=name.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"),"_").take(90).ifBlank{"file"}
+        val bytes=resolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IOException("Не удалось прочитать файл")
+        if(bytes.size>50*1024*1024) throw IOException("Файл больше 50 МБ")
+        val uid=userId ?: throw IOException("Сессия завершена")
+        val path="$chat/$uid/${UUID.randomUUID()}_$name"
+        val req=Request.Builder().url("$BASE/storage/v1/object/orel-chat-media/$path")
+            .header("apikey",API_KEY).header("Authorization","Bearer ${accessToken ?: throw IOException("Нет авторизации")}")
+            .header("Content-Type",mime).post(bytes.toRequestBody(mime.toMediaType())).build()
+        client.newCall(req).execute().use { response ->
+            if(!response.isSuccessful) throw IOException("Не удалось загрузить файл: HTTP ${response.code}")
+        }
+        val kind=when {
+            mime.startsWith("image/")->"image"
+            mime.startsWith("video/")->"video"
+            mime.startsWith("audio/")->"voice"
+            else->"file"
+        }
+        val payload=JSONObject().put("conversation_id",chat).put("sender_id",uid)
+            .put("body",name).put("message_type",kind).put("attachment_path",path)
+            .put("attachment_name",name).put("attachment_mime",mime).put("attachment_size",bytes.size)
+        request("/rest/v1/messages","POST",payload.toString())
+    }
+    fun signedAttachmentUrl(path:String):String {
+        val safe=path.split("/").joinToString("/") { java.net.URLEncoder.encode(it,"UTF-8").replace("+","%20") }
+        val result=JSONObject(request("/storage/v1/object/sign/orel-chat-media/$safe","POST",JSONObject().put("expiresIn",3600).toString()))
+        val signed=result.optString("signedURL")
+        if(signed.isBlank()) throw IOException("Не удалось получить ссылку на файл")
+        return if(signed.startsWith("http")) signed else BASE+signed
     }
 }
 
@@ -240,6 +287,13 @@ fun OrelApp() {
     var busy by remember { mutableStateOf(false) }; var error by remember { mutableStateOf("") }
     var people by remember { mutableStateOf(listOf<Person>()) }; var chats by remember { mutableStateOf(listOf<Chat>()) }
     var active by remember { mutableStateOf<Chat?>(null) }; var messages by remember { mutableStateOf(listOf<Message>()) }
+    val filePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val chatId=active?.id
+        if(uri!=null && chatId!=null) launch {
+            withContext(Dispatchers.IO) { api.sendAttachment(chatId,uri,context) }
+            messages=withContext(Dispatchers.IO) { api.messages(chatId) }
+        }
+    }
     fun launch(block:suspend ()->Unit) { scope.launch { busy=true; error=""; try { block() } catch(e:Exception){ error=e.message ?: "Ошибка" } finally { busy=false } } }
     LaunchedEffect(Unit) {
         launch {
@@ -321,12 +375,24 @@ fun OrelApp() {
                         items(messages) { m ->
                             Row(Modifier.fillMaxWidth(),horizontalArrangement=if(m.sender==api.userId) Arrangement.End else Arrangement.Start) {
                                 Surface(color=if(m.sender==api.userId) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,shape=MaterialTheme.shapes.large,modifier=Modifier.padding(vertical=4.dp)) {
-                                    Text(m.body,Modifier.padding(12.dp))
+                                    Column(Modifier.padding(12.dp)) {
+                                        if(m.attachmentPath!=null) {
+                                            TextButton(onClick={
+                                                launch {
+                                                    val url=withContext(Dispatchers.IO) { api.signedAttachmentUrl(m.attachmentPath) }
+                                                    context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))
+                                                }
+                                            }) { Text("📎 ${m.attachmentName ?: "Открыть вложение"}") }
+                                        }
+                                        if(m.body.isNotBlank() && m.attachmentPath==null) Text(m.body)
+                                        else if(m.attachmentPath!=null) Text(m.body,style=MaterialTheme.typography.bodySmall)
+                                    }
                                 }
                             }
                         }
                     }
                     Row(verticalAlignment=Alignment.CenterVertically) {
+                        IconButton(enabled=!busy,onClick={filePicker.launch(arrayOf("*/*"))}) { Text("＋") }
                         OutlinedTextField(draft,{draft=it},modifier=Modifier.weight(1f),placeholder={Text("Сообщение…")},maxLines=4)
                         IconButton(enabled=draft.isNotBlank()&&!busy,onClick={val text=draft; val chatId=active!!.id; draft=""; launch { messages=withContext(Dispatchers.IO) { api.send(chatId,text); api.messages(chatId) } }}) { Icon(Icons.Default.Send,"Отправить") }
                     }
