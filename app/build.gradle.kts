@@ -20,6 +20,19 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 }
+
+// UnifiedPush and AndroidX Security both bundle Tink. Use one Android Tink artifact
+// to prevent duplicate classes during D8.
+configurations.configureEach {
+    val tink = "com.google.crypto.tink:tink-android:1.20.0"
+    resolutionStrategy {
+        force(tink)
+        dependencySubstitution {
+            substitute(module("com.google.crypto.tink:tink")).using(module(tink))
+        }
+    }
+}
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.10.0")
