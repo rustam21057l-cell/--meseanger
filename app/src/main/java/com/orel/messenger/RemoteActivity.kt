@@ -49,7 +49,7 @@ class RemoteActivity : Activity() {
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val uri = request.url
-                if (uri.scheme == "https" && uri.host == APP_HOST) return false
+                if (uri.scheme == "https" && uri.host == APP_HOST && uri.path.orEmpty().startsWith("/--meseanger/")) return false
                 if (uri.scheme == "http" || uri.scheme == "https") {
                     try { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
                     catch (_: Exception) { Toast.makeText(this@RemoteActivity, "Не удалось открыть ссылку", Toast.LENGTH_SHORT).show() }
