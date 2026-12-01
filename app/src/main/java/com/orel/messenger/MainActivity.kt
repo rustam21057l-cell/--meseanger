@@ -50,7 +50,7 @@ data class RemoteConfig(
     val remoteSections:Boolean = true,
     val sections:List<RemoteSection> = emptyList()
 ) {
-    fun color(value:String, fallback:Long): androidx.compose.ui.graphics.Color =
+    fun color(value:String, fallback:Int): androidx.compose.ui.graphics.Color =
         try { androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(value)) }
         catch (_:Exception) { androidx.compose.ui.graphics.Color(fallback) }
 }
