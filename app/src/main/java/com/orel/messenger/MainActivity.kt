@@ -861,67 +861,134 @@ fun OrelApp() {
                         }
                     }
                 } else if(active==null) {
-                    Button(onClick = {
-                        if(Build.VERSION.SDK_INT>=33 && ContextCompat.checkSelfPermission(context,android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
-                            notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                        else enablePush()
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Включить push-уведомления") }
-                    OutlinedButton(onClick={showProfileEditor=true},modifier=Modifier.fillMaxWidth()) { Text("Мой профиль") }
-                    TextButton(onClick={launch { blockedPeople=withContext(Dispatchers.IO){api.blockedUsers()}; showBlockedUsers=true }}) { Text("Заблокированные пользователи") }
-                    if(remote.announcement.isNotBlank()) {
-                        Surface(color=MaterialTheme.colorScheme.primaryContainer, shape=MaterialTheme.shapes.medium, modifier=Modifier.fillMaxWidth().padding(bottom=10.dp)) {
-                            Text(remote.announcement, modifier=Modifier.padding(12.dp), color=MaterialTheme.colorScheme.onPrimaryContainer)
-                        }
-                    }
-                    if(remote.userSearch && remote.privateChats) {
-                        OutlinedTextField(query,{query=it},label={Text("Найти пользователя по @username")},placeholder={Text("@PROTO")},modifier=Modifier.fillMaxWidth(),trailingIcon={ TextButton(onClick={launch { people=withContext(Dispatchers.IO) { api.search(query) } }}) { Text("Найти") } })
-                    }
-                    if(people.isNotEmpty()) {
-                        Text("Пользователи",style=MaterialTheme.typography.titleMedium)
-                        people.forEach { p ->
-                            ListItem(
-                                headlineContent={Text(p.displayName.ifBlank{p.username})},
-                                supportingContent={Text("@${p.username}")},
-                                trailingContent={Row(verticalAlignment=Alignment.CenterVertically) {
-                                    TextButton(onClick={launch { withContext(Dispatchers.IO) { api.blockUser(p.id) }; people=people.filter{it.id!=p.id}; selectedPeople=selectedPeople-p.id }}) { Text("Блок") }
-                                    Checkbox(checked=p.id in selectedPeople,onCheckedChange={checked ->
-                                        selectedPeople=if(checked) selectedPeople+p.id else selectedPeople-p.id
-                                    })
-                                }},
-                                modifier=Modifier.clickable { launch { val id=withContext(Dispatchers.IO) { api.openChat(p.id) }; chats=withContext(Dispatchers.IO) { api.chats() }; active=chats.firstOrNull{it.id==id} ?: Chat(id,"Чат с @${p.username}") } }
-                            )
-                        }
-                        if(selectedPeople.isNotEmpty()) {
-                            OutlinedTextField(groupTitle,{groupTitle=it},label={Text("Название группы")},modifier=Modifier.fillMaxWidth())
-                            Button(enabled=!busy && groupTitle.trim().length>=2,onClick={
-                                val title=groupTitle.trim()
-                                val ids=selectedPeople.toSet()
-                                launch {
-                                    val id=withContext(Dispatchers.IO) { api.createGroup(title,ids) }
-                                    chats=withContext(Dispatchers.IO) { api.chats() }
-                                    selectedPeople=emptySet()
-                                    active=chats.firstOrNull{it.id==id} ?: Chat(id,title)
+                    LazyColumn(
+                        modifier=Modifier.fillMaxSize(),
+                        verticalArrangement=Arrangement.spacedBy(10.dp),
+                        contentPadding=PaddingValues(bottom=20.dp)
+                    ) {
+                        item {
+                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Чаты",style=MaterialTheme.typography.headlineMedium)
+                                    Text("Твои разговоры в одном месте",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                            },modifier=Modifier.fillMaxWidth()) { Text("Создать группу (${selectedPeople.size})") }
-                        }
-                    }
-                    if(remote.remoteSections) remote.sections.forEach { section ->
-                        Card(Modifier.fillMaxWidth().padding(top=8.dp)) {
-                            Column(Modifier.padding(14.dp)) {
-                                if(section.title.isNotBlank()) Text(section.title, style=MaterialTheme.typography.titleMedium)
-                                if(section.body.isNotBlank()) Text(section.body, modifier=Modifier.padding(top=4.dp))
+                                FilledTonalButton(onClick={showProfileEditor=true}) { Text("Профиль") }
                             }
                         }
+                        item {
+                            OutlinedTextField(
+                                value=query,onValueChange={query=it},
+                                modifier=Modifier.fillMaxWidth(),
+                                placeholder={Text("Найти человека по @username")},
+                                leadingIcon={Text("⌕",style=MaterialTheme.typography.headlineSmall)},
+                                trailingIcon={IconButton(enabled=query.isNotBlank()&&!busy,onClick={launch { people=withContext(Dispatchers.IO){api.search(query)} }}) { Text("Найти") }},
+                                singleLine=true,
+                                shape=MaterialTheme.shapes.extraLarge
+                            )
+                        }
+                        item {
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    modifier=Modifier.weight(1f),
+                                    onClick={
+                                        if(Build.VERSION.SDK_INT>=33 && ContextCompat.checkSelfPermission(context,android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
+                                            notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                                        else enablePush()
+                                    }
+                                ) { Text("Уведомления") }
+                                OutlinedButton(modifier=Modifier.weight(1f),onClick={launch { blockedPeople=withContext(Dispatchers.IO){api.blockedUsers()}; showBlockedUsers=true }}) { Text("Блок-лист") }
+                            }
+                        }
+                        if(remote.announcement.isNotBlank()) item {
+                            Surface(color=MaterialTheme.colorScheme.primaryContainer,shape=MaterialTheme.shapes.large) {
+                                Text(remote.announcement,modifier=Modifier.padding(14.dp),color=MaterialTheme.colorScheme.onPrimaryContainer)
+                            }
+                        }
+                        if(people.isNotEmpty()) item {
+                            Text("Найденные люди",style=MaterialTheme.typography.titleMedium)
+                        }
+                        items(people) { p ->
+                            Card(
+                                colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),
+                                shape=MaterialTheme.shapes.large
+                            ) {
+                                ListItem(
+                                    leadingContent={
+                                        Surface(shape=MaterialTheme.shapes.extraLarge,color=MaterialTheme.colorScheme.primaryContainer,modifier=Modifier.size(48.dp)) {
+                                            Box(contentAlignment=Alignment.Center) { Text(p.displayName.take(1).ifBlank{"@"}.uppercase(),style=MaterialTheme.typography.titleLarge,color=MaterialTheme.colorScheme.onPrimaryContainer) }
+                                        }
+                                    },
+                                    headlineContent={Text(p.displayName.ifBlank{p.username})},
+                                    supportingContent={Text("@"+p.username,color=MaterialTheme.colorScheme.onSurfaceVariant)},
+                                    trailingContent={
+                                        Row(verticalAlignment=Alignment.CenterVertically) {
+                                            IconButton(onClick={launch { withContext(Dispatchers.IO){api.blockUser(p.id)}; people=people.filter{it.id!=p.id}; selectedPeople=selectedPeople-p.id }}) { Text("⊘") }
+                                            Checkbox(checked=p.id in selectedPeople,onCheckedChange={checked->selectedPeople=if(checked) selectedPeople+p.id else selectedPeople-p.id})
+                                        }
+                                    },
+                                    modifier=Modifier.clickable { launch { val id=withContext(Dispatchers.IO){api.openChat(p.id)}; chats=withContext(Dispatchers.IO){api.chats()}; active=chats.firstOrNull{it.id==id} ?: Chat(id,"Чат с @${p.username}") } }
+                                )
+                            }
+                        }
+                        if(selectedPeople.isNotEmpty()) item {
+                            Card {
+                                Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                                    Text("Новая группа · ${selectedPeople.size} участников",style=MaterialTheme.typography.titleMedium)
+                                    OutlinedTextField(groupTitle,{groupTitle=it},label={Text("Название группы")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+                                    Button(enabled=!busy&&groupTitle.trim().length>=2,onClick={
+                                        val title=groupTitle.trim(); val ids=selectedPeople.toSet()
+                                        launch {
+                                            val id=withContext(Dispatchers.IO){api.createGroup(title,ids)}
+                                            chats=withContext(Dispatchers.IO){api.chats()}
+                                            selectedPeople=emptySet()
+                                            active=chats.firstOrNull{it.id==id} ?: Chat(id,title,true)
+                                        }
+                                    },modifier=Modifier.fillMaxWidth()) { Text("Создать группу") }
+                                }
+                            }
+                        }
+                        if(remote.remoteSections) items(remote.sections) { section ->
+                            Card {
+                                Column(Modifier.padding(14.dp)) {
+                                    if(section.title.isNotBlank()) Text(section.title,style=MaterialTheme.typography.titleMedium)
+                                    if(section.body.isNotBlank()) Text(section.body,modifier=Modifier.padding(top=4.dp))
+                                }
+                            }
+                        }
+                        item { Text("Все сообщения",style=MaterialTheme.typography.titleMedium,modifier=Modifier.padding(top=8.dp)) }
+                        if(chats.isEmpty()) item {
+                            Surface(color=MaterialTheme.colorScheme.surface,shape=MaterialTheme.shapes.extraLarge,modifier=Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                                    Text("💬",style=MaterialTheme.typography.displaySmall)
+                                    Text("Пока нет чатов",style=MaterialTheme.typography.titleLarge)
+                                    Text("Найди человека выше и напиши первым",color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                        items(chats) { c ->
+                            Card(
+                                colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),
+                                shape=MaterialTheme.shapes.large,
+                                modifier=Modifier.clickable { active=c }
+                            ) {
+                                ListItem(
+                                    leadingContent={
+                                        Surface(shape=MaterialTheme.shapes.extraLarge,color=MaterialTheme.colorScheme.primaryContainer,modifier=Modifier.size(52.dp)) {
+                                            Box(contentAlignment=Alignment.Center) { Text(if(c.isGroup) "👥" else c.title.take(1).uppercase(),style=MaterialTheme.typography.titleLarge,color=MaterialTheme.colorScheme.onPrimaryContainer) }
+                                        }
+                                    },
+                                    headlineContent={Text(c.title,style=MaterialTheme.typography.titleMedium)},
+                                    supportingContent={Text(if(c.isGroup) "Групповой чат" else "Личная переписка",color=MaterialTheme.colorScheme.onSurfaceVariant)},
+                                    trailingContent={Text("›",style=MaterialTheme.typography.headlineMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+                                )
+                            }
+                        }
+                        item {
+                            TextButton(onClick={launch { withContext(Dispatchers.IO){api.signOut()}; logged=false; chats=emptyList(); people=emptyList(); active=null }},modifier=Modifier.fillMaxWidth()) { Text("Выйти из аккаунта") }
+                        }
                     }
-                    if(remote.privateChats) {
-                        Spacer(Modifier.height(8.dp)); Text("Мои чаты",style=MaterialTheme.typography.titleMedium)
-                        LazyColumn { items(chats) { c -> ListItem(headlineContent={Text(c.title)},modifier=Modifier.clickable { active=c }) } }
-                    } else {
-                        Text("Личные чаты временно отключены", modifier=Modifier.padding(top=12.dp))
-                    }
-                    TextButton(onClick={launch { withContext(Dispatchers.IO) { api.signOut() }; logged=false; chats=emptyList(); people=emptyList(); active=null }}) { Text("Выйти") }
                 } else {
-                    if(currentCallId!=null) Card(Modifier.fillMaxWidth().padding(bottom=8.dp)) {
+(Modifier.fillMaxWidth().padding(bottom=8.dp)) {
                         Column(Modifier.padding(10.dp)) {
                             Text(if(groupCall) "Групповой голосовой звонок · $callStatus" else if(callVideo) "Видеозвонок: $callStatus" else "Голосовой звонок: $callStatus")
                             if(callVideo) {
