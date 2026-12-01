@@ -379,11 +379,6 @@ fun OrelApp() {
             withContext(Dispatchers.IO) { api.sendSignal(callId,peerId,"offer",JSONObject().put("sdp",offer).put("video",video)) }
         }
     }
-    fun requestCall(video:Boolean) {
-        val needed=if(video) arrayOf(android.Manifest.permission.RECORD_AUDIO,android.Manifest.permission.CAMERA) else arrayOf(android.Manifest.permission.RECORD_AUDIO)
-        if(needed.all{ContextCompat.checkSelfPermission(context,it)==PackageManager.PERMISSION_GRANTED}) startCall(video)
-        else { pendingCallMode=video; callPermissionLauncher.launch(needed) }
-    }
     val filePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val chatId=active?.id
         if(uri!=null && chatId!=null) launch {
@@ -394,6 +389,11 @@ fun OrelApp() {
     val callPermissionLauncher=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         val mode=pendingCallMode; pendingCallMode=null
         if(mode!=null && result.values.all{it}) startCall(mode) else if(mode!=null) error="Для звонка нужны разрешения на микрофон и камеру"
+    }
+    fun requestCall(video:Boolean) {
+        val needed=if(video) arrayOf(android.Manifest.permission.RECORD_AUDIO,android.Manifest.permission.CAMERA) else arrayOf(android.Manifest.permission.RECORD_AUDIO)
+        if(needed.all{ContextCompat.checkSelfPermission(context,it)==PackageManager.PERMISSION_GRANTED}) startCall(video)
+        else { pendingCallMode=video; callPermissionLauncher.launch(needed) }
     }
     val photoUri=remember { mutableStateOf<Uri?>(null) }
     val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
