@@ -404,6 +404,8 @@ fun OrelApp() {
     var currentPeerId by remember { mutableStateOf<String?>(null) }
     var callStatus by remember { mutableStateOf("") }
     var callVideo by remember { mutableStateOf(false) }
+    var micMuted by remember { mutableStateOf(false) }
+    var cameraMuted by remember { mutableStateOf(false) }
     var remoteVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
     var localVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
     var incomingCall by remember { mutableStateOf<CallSignal?>(null) }
@@ -716,11 +718,15 @@ fun OrelApp() {
                                 if(remoteVideoTrack!=null) OrelVideoSurface(remoteVideoTrack,callEngine,Modifier.fillMaxWidth().height(180.dp))
                                 if(localVideoTrack!=null) OrelVideoSurface(localVideoTrack,callEngine,Modifier.fillMaxWidth().height(100.dp))
                             }
+                            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick={micMuted=!micMuted; callEngine?.setMicrophoneEnabled(!micMuted)}) { Text(if(micMuted) "Включить микрофон" else "Выключить микрофон") }
+                                if(callVideo) TextButton(onClick={cameraMuted=!cameraMuted; callEngine?.setCameraEnabled(!cameraMuted)}) { Text(if(cameraMuted) "Включить камеру" else "Выключить камеру") }
+                            }
                             TextButton(onClick={
                                 val id=currentCallId; val peer=currentPeerId
                                 launch {
                                     if(id!=null && peer!=null) withContext(Dispatchers.IO) { api.sendSignal(id,peer,"hangup",JSONObject()); api.setCallStatus(id,"ended") }
-                                    callEngine?.close(); callEngine=null; currentCallId=null; currentPeerId=null; remoteVideoTrack=null; localVideoTrack=null; callStatus="Звонок завершён"
+                                    callEngine?.close(); callEngine=null; currentCallId=null; currentPeerId=null; remoteVideoTrack=null; localVideoTrack=null; micMuted=false; cameraMuted=false; callStatus="Звонок завершён"
                                 }
                             }) { Text("Завершить звонок") }
                         }
