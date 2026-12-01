@@ -60,7 +60,7 @@ private val JSON = "application/json; charset=utf-8".toMediaType()
 
 data class Person(val id:String, val username:String, val displayName:String)
 data class Chat(val id:String, val title:String)
-data class Message(val id:String, val sender:String, val body:String, val time:String, val type:String="text", val attachmentPath:String?=null, val attachmentName:String?=null, val attachmentMime:String?=null, val attachmentSize:Long=0)
+data class Message(val id:String, val sender:String, val body:String, val time:String, val type:String="text", val attachmentPath:String?=null, val attachmentName:String?=null, val attachmentMime:String?=null, val attachmentSize:Long=0, val read:Boolean=false)
 data class CallSignal(val id:String,val callId:String,val senderId:String,val type:String,val payload:JSONObject)
 data class RemoteSection(val title:String, val body:String)
 data class RemoteConfig(
@@ -230,6 +230,15 @@ class Api(context: Context) {
     }
     fun markRead(messageId:String) {
         try { request("/rest/v1/message_reads","POST",JSONObject().put("message_id",messageId).put("user_id",userId).toString()) } catch (_:Exception) {}
+    }
+    fun readByOthers(ids:List<String>):Set<String> {
+        if(ids.isEmpty()) return emptySet()
+        val filter=ids.joinToString(",","(",")")
+        val rows=JSONArray(request("/rest/v1/message_reads?select=message_id&message_id=in.$filter&user_id=neq.$userId"))
+        return (0 until rows.length()).map{rows.getJSONObject(it).getString("message_id")}.toSet()
+    }
+    fun blockUser(user:String) {
+        request("/rest/v1/user_blocks","POST",JSONObject().put("blocker_id",userId).put("blocked_id",user).toString())
     }
     fun savePushEndpoint(endpoint:String) {
         request("/rest/v1/push_subscriptions","POST",JSONObject().put("user_id",userId).put("endpoint",endpoint).put("instance","android").toString())
@@ -516,7 +525,8 @@ fun OrelApp() {
         while(true) {
             try {
                 val fresh=withContext(Dispatchers.IO){api.messages(id)}
-                messages=fresh
+                val read=withContext(Dispatchers.IO){api.readByOthers(fresh.filter{it.sender==api.userId}.map{it.id})}
+                messages=fresh.map{it.copy(read=it.id in read)}
                 withContext(Dispatchers.IO) { fresh.filter{it.sender!=api.userId}.forEach{api.markRead(it.id)} }
             } catch(e:Exception){ error=e.message ?: "Ошибка" }
             delay(3000)
@@ -585,9 +595,12 @@ fun OrelApp() {
                             ListItem(
                                 headlineContent={Text(p.displayName.ifBlank{p.username})},
                                 supportingContent={Text("@${p.username}")},
-                                trailingContent={Checkbox(checked=p.id in selectedPeople,onCheckedChange={checked ->
-                                    selectedPeople=if(checked) selectedPeople+p.id else selectedPeople-p.id
-                                })},
+                                trailingContent={Row(verticalAlignment=Alignment.CenterVertically) {
+                                    TextButton(onClick={launch { withContext(Dispatchers.IO) { api.blockUser(p.id) }; people=people.filter{it.id!=p.id}; selectedPeople=selectedPeople-p.id }}) { Text("Блок") }
+                                    Checkbox(checked=p.id in selectedPeople,onCheckedChange={checked ->
+                                        selectedPeople=if(checked) selectedPeople+p.id else selectedPeople-p.id
+                                    })
+                                }},
                                 modifier=Modifier.clickable { launch { val id=withContext(Dispatchers.IO) { api.openChat(p.id) }; chats=withContext(Dispatchers.IO) { api.chats() }; active=chats.firstOrNull{it.id==id} ?: Chat(id,"Чат с @${p.username}") } }
                             )
                         }
@@ -652,7 +665,8 @@ fun OrelApp() {
                                         }
                                         if(m.body.isNotBlank() && m.attachmentPath==null) Text(m.body)
                                         else if(m.attachmentPath!=null) Text(m.body,style=MaterialTheme.typography.bodySmall)
-                                        Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                                        Row(horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically) {
+                                            if(m.sender==api.userId) Text(if(m.read) "✓✓" else "✓",style=MaterialTheme.typography.labelSmall)
                                             TextButton(onClick={replyTo=m; editingMessage=null; draft=""}) { Text("Ответить") }
                                             TextButton(onClick={forwardingMessage=m}) { Text("Переслать") }
                                             TextButton(onClick={launch { withContext(Dispatchers.IO) { api.addReaction(m.id,"❤️") }; messages=withContext(Dispatchers.IO){api.messages(active!!.id)} }}) { Text("❤️") }
