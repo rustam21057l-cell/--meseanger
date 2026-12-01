@@ -13,7 +13,8 @@ class OrelRtcEngine(
     context: Context,
     private val onIce: (IceCandidate) -> Unit,
     private val onRemoteVideo: (VideoTrack) -> Unit,
-    private val onState: (String) -> Unit
+    private val onState: (String) -> Unit,
+    extraIceServers: List<PeerConnection.IceServer> = emptyList()
 ) {
     private val egl = EglBase.create()
     private val factory: PeerConnectionFactory
@@ -41,7 +42,7 @@ class OrelRtcEngine(
         val ice = listOf(
             PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
             PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer()
-        )
+        ) + extraIceServers
         val config = PeerConnection.RTCConfiguration(ice).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
         }
