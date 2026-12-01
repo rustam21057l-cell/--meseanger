@@ -232,7 +232,7 @@ class Api(context: Context) {
         try { request("/rest/v1/message_reads","POST",JSONObject().put("message_id",messageId).put("user_id",userId).toString()) } catch (_:Exception) {}
     }
     fun savePushEndpoint(endpoint:String) {
-        try { request("/rest/v1/push_subscriptions","POST",JSONObject().put("user_id",userId).put("endpoint",endpoint).put("instance","android").toString()) } catch (_:Exception) {}
+        request("/rest/v1/push_subscriptions","POST",JSONObject().put("user_id",userId).put("endpoint",endpoint).put("instance","android").toString())
     }
     fun conversationMembers(chat:String):List<String> {
         val a=JSONArray(request("/rest/v1/conversation_members?select=user_id&conversation_id=eq.$chat"))
@@ -381,6 +381,15 @@ fun OrelApp() {
             withContext(Dispatchers.IO) { api.sendSignal(callId,peerId,"offer",JSONObject().put("sdp",offer).put("video",video)) }
         }
     }
+    fun enablePush() {
+        UnifiedPush.tryUseCurrentOrDefaultDistributor(context) { success ->
+            if (success) UnifiedPush.register(context, messageForDistributor = "ОРЁЛ Messenger")
+            else error = "Не найден распределитель UnifiedPush. Установи ntfy или другой совместимый распределитель."
+        }
+    }
+    val notificationPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if(granted) enablePush() else error="Разреши уведомления, чтобы получать сообщения"
+    }
     val filePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val chatId=active?.id
         if(uri!=null && chatId!=null) launch {
@@ -469,10 +478,20 @@ fun OrelApp() {
             } catch (_:Exception) { /* keep cached config */ }
         }
     }
-    LaunchedEffect(logged) { if(logged) launch {
-        chats=withContext(Dispatchers.IO) { api.chats() }
-        val endpoint=context.getSharedPreferences("orel_push",Context.MODE_PRIVATE).getString("endpoint",null)
-        if(!endpoint.isNullOrBlank()) withContext(Dispatchers.IO) { api.savePushEndpoint(endpoint) }
+    LaunchedEffect(logged) { if(logged) {
+        launch { chats=withContext(Dispatchers.IO) { api.chats() } }
+        while(isActive) {
+            val prefs=context.getSharedPreferences("orel_push",Context.MODE_PRIVATE)
+            val endpoint=prefs.getString("endpoint",null)
+            val synced=prefs.getString("synced_endpoint",null)
+            if(!endpoint.isNullOrBlank() && endpoint!=synced) {
+                try {
+                    withContext(Dispatchers.IO) { api.savePushEndpoint(endpoint) }
+                    prefs.edit().putString("synced_endpoint",endpoint).apply()
+                } catch (_:Exception) {}
+            }
+            delay(2500)
+        }
     } }
     LaunchedEffect(logged) {
         if(logged) while(true) {
@@ -548,10 +567,9 @@ fun OrelApp() {
                     Text("Вход по логину и паролю. Номер телефона не нужен.",style=MaterialTheme.typography.bodySmall)
                 } else if(active==null) {
                     Button(onClick = {
-                        UnifiedPush.tryUseCurrentOrDefaultDistributor(context) { success ->
-                            if (success) UnifiedPush.register(context, messageForDistributor = "ОРЁЛ Messenger")
-                            else error = "Не найден распределитель UnifiedPush. Установи ntfy или другой совместимый распределитель."
-                        }
+                        if(Build.VERSION.SDK_INT>=33 && ContextCompat.checkSelfPermission(context,android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
+                            notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        else enablePush()
                     }, modifier = Modifier.fillMaxWidth()) { Text("Включить push-уведомления") }
                     if(remote.announcement.isNotBlank()) {
                         Surface(color=MaterialTheme.colorScheme.primaryContainer, shape=MaterialTheme.shapes.medium, modifier=Modifier.fillMaxWidth().padding(bottom=10.dp)) {
