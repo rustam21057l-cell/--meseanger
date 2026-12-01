@@ -8,6 +8,10 @@ import android.provider.OpenableColumns
 import android.content.ContentValues
 import android.provider.MediaStore
 import android.media.MediaRecorder
+import android.media.MediaPlayer
+import android.widget.VideoView
+import android.widget.MediaController
+import coil.compose.AsyncImage
 import java.io.File
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -655,13 +659,25 @@ fun OrelApp() {
                             Row(Modifier.fillMaxWidth(),horizontalArrangement=if(m.sender==api.userId) Arrangement.End else Arrangement.Start) {
                                 Surface(color=if(m.sender==api.userId) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,shape=MaterialTheme.shapes.large,modifier=Modifier.padding(vertical=4.dp)) {
                                     Column(Modifier.padding(12.dp)) {
+                                        var attachmentUrl by remember(m.id) { mutableStateOf<String?>(null) }
+                                        var audioPlayer by remember(m.id) { mutableStateOf<MediaPlayer?>(null) }
+                                        LaunchedEffect(m.attachmentPath) {
+                                            if(m.attachmentPath!=null) try { attachmentUrl=withContext(Dispatchers.IO) { api.signedAttachmentUrl(m.attachmentPath) } } catch (_:Exception) {}
+                                        }
+                                        DisposableEffect(m.id) { onDispose { try { audioPlayer?.release() } catch (_:Exception) {} } }
                                         if(m.attachmentPath!=null) {
-                                            TextButton(onClick={
-                                                launch {
-                                                    val url=withContext(Dispatchers.IO) { api.signedAttachmentUrl(m.attachmentPath) }
-                                                    context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))
-                                                }
-                                            }) { Text("📎 ${m.attachmentName ?: "Открыть вложение"}") }
+                                            val url=attachmentUrl
+                                            when {
+                                                m.attachmentMime?.startsWith("image/")==true && url!=null -> AsyncImage(model=url,contentDescription=m.attachmentName,modifier=Modifier.widthIn(max=240.dp).heightIn(max=220.dp))
+                                                m.attachmentMime?.startsWith("video/")==true && url!=null -> AndroidView(factory={ ctx -> VideoView(ctx).apply { setMediaController(MediaController(ctx)); setVideoURI(Uri.parse(url)) } },modifier=Modifier.widthIn(max=260.dp).height(180.dp))
+                                                m.attachmentMime?.startsWith("audio/")==true && url!=null -> TextButton(onClick={
+                                                    try {
+                                                        audioPlayer?.release()
+                                                        audioPlayer=MediaPlayer().apply { setDataSource(url); setOnPreparedListener{it.start()}; setOnCompletionListener{it.release();audioPlayer=null}; prepareAsync() }
+                                                    } catch(e:Exception) { error=e.message ?: "Не удалось воспроизвести аудио" }
+                                                }) { Text("▶ Воспроизвести ${m.attachmentName ?: "аудио"}") }
+                                                else -> TextButton(onClick={ if(url!=null) context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url))) }) { Text("📎 ${m.attachmentName ?: "Открыть вложение"}") }
+                                            }
                                         }
                                         if(m.body.isNotBlank() && m.attachmentPath==null) Text(m.body)
                                         else if(m.attachmentPath!=null) Text(m.body,style=MaterialTheme.typography.bodySmall)
