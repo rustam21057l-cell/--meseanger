@@ -320,6 +320,7 @@ fun OrelApp() {
     var active by remember { mutableStateOf<Chat?>(null) }; var messages by remember { mutableStateOf(listOf<Message>()) }
     var replyTo by remember { mutableStateOf<Message?>(null) }
     var editingMessage by remember { mutableStateOf<Message?>(null) }
+    var forwardingMessage by remember { mutableStateOf<Message?>(null) }
     fun launch(block:suspend ()->Unit) { scope.launch { busy=true; error=""; try { block() } catch(e:Exception){ error=e.message ?: "Ошибка" } finally { busy=false } } }
     val filePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val chatId=active?.id
@@ -408,6 +409,15 @@ fun OrelApp() {
         background=remote.color(remote.backgroundColor,0xFF101820.toInt()),
         surface=remote.color(remote.surfaceColor,0xFF17232D.toInt())
     )) {
+        if(forwardingMessage!=null) AlertDialog(
+            onDismissRequest={forwardingMessage=null},
+            title={Text("Переслать сообщение")},
+            text={Column { chats.filter{it.id!=active?.id}.forEach { destination -> TextButton(onClick={
+                val message=forwardingMessage!!; forwardingMessage=null
+                launch { withContext(Dispatchers.IO) { api.send(destination.id,message.body,forwardedFrom=message.id) }; chats=withContext(Dispatchers.IO){api.chats()} }
+            }) { Text(destination.title) } } }},
+            confirmButton={TextButton(onClick={forwardingMessage=null}) { Text("Отмена") }}
+        )
         Scaffold(topBar={ TopAppBar(title={ Text(if(active!=null) active!!.title else remote.appName, color=MaterialTheme.colorScheme.onSurface) }, navigationIcon={ if(active!=null) IconButton(onClick={active=null}) { Icon(Icons.Default.ArrowBack,"Назад") } }) }) { pad ->
             Column(Modifier.fillMaxSize().padding(pad).padding(16.dp)) {
                 if(!sessionChecked) {
@@ -496,6 +506,7 @@ fun OrelApp() {
                                         else if(m.attachmentPath!=null) Text(m.body,style=MaterialTheme.typography.bodySmall)
                                         Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                                             TextButton(onClick={replyTo=m; editingMessage=null; draft=""}) { Text("Ответить") }
+                                            TextButton(onClick={forwardingMessage=m}) { Text("Переслать") }
                                             TextButton(onClick={launch { withContext(Dispatchers.IO) { api.addReaction(m.id,"❤️") }; messages=withContext(Dispatchers.IO){api.messages(active!!.id)} }}) { Text("❤️") }
                                             if(m.sender==api.userId && m.attachmentPath==null) {
                                                 TextButton(onClick={editingMessage=m; draft=m.body}) { Text("Изменить") }
