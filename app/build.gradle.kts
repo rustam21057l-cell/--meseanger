@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+val orelKeystorePath = System.getenv("OREL_KEYSTORE_FILE")
+
 android {
     namespace = "com.orel.messenger"
     compileSdk = 35
@@ -10,9 +13,28 @@ android {
         applicationId = "com.orel.messenger"
         minSdk = 24
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.3.1"
+        versionCode = 5
+        versionName = "0.3.2"
     }
+
+    // Use the same private signing key for every published build.
+    // Local builds without CI secrets continue using Android's default debug key.
+    if (!orelKeystorePath.isNullOrBlank()) {
+        signingConfigs {
+            create("orelRelease") {
+                storeFile = file(orelKeystorePath)
+                storePassword = System.getenv("OREL_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("OREL_KEY_ALIAS")
+                keyPassword = System.getenv("OREL_KEY_PASSWORD")
+            }
+        }
+        buildTypes {
+            getByName("debug") {
+                signingConfig = signingConfigs.getByName("orelRelease")
+            }
+        }
+    }
+
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
