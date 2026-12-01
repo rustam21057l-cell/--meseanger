@@ -25,3 +25,8 @@ async function createDirect(id){try{const result=await api("/rest/v1/rpc/create_
 $("new-chat").onclick=()=>{$("search").focus();$("search").placeholder="Введи @username человека"};
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 restore();
+const nativeButton=document.getElementById("open-native-app");
+if(nativeButton) nativeButton.addEventListener("click",()=>{
+  if(window.OrelAndroid&&typeof window.OrelAndroid.openNative==="function") window.OrelAndroid.openNative();
+  else toast("Полный режим доступен в приложении ОРЁЛ на Android");
+});
