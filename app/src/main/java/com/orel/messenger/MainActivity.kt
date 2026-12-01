@@ -193,7 +193,9 @@ class Api(context: Context) {
         if (normalized.isBlank()) return emptyList()
         val enc = java.net.URLEncoder.encode(normalized,"UTF-8").replace("+", "%20")
         val a=JSONArray(request("/rest/v1/profiles?select=id,username,display_name&username=ilike.*$enc*&limit=30"))
-        return (0 until a.length()).map { val x=a.getJSONObject(it); Person(x.getString("id"),x.getString("username"),x.optString("display_name")) }.filter { it.id != userId }
+        val blocked=JSONArray(request("/rest/v1/user_blocks?select=blocked_id&blocker_id=eq.$userId"))
+        val blockedIds=(0 until blocked.length()).map{blocked.getJSONObject(it).getString("blocked_id")}.toSet()
+        return (0 until a.length()).map { val x=a.getJSONObject(it); Person(x.getString("id"),x.getString("username"),x.optString("display_name")) }.filter { it.id != userId && it.id !in blockedIds }
     }
     fun openChat(other:String):String = request("/rest/v1/rpc/create_direct_conversation","POST",JSONObject().put("p_other_user_id",other).toString()).let { it.trim().removeSurrounding("\"") }
     fun createGroup(title:String,memberIds:Set<String>):String {
@@ -244,6 +246,15 @@ class Api(context: Context) {
     }
     fun blockUser(user:String) {
         request("/rest/v1/user_blocks","POST",JSONObject().put("blocker_id",userId).put("blocked_id",user).toString())
+    }
+    fun unblockUser(user:String) { request("/rest/v1/user_blocks?blocker_id=eq.$userId&blocked_id=eq.$user","DELETE") }
+    fun blockedUsers():List<Person> {
+        val rows=JSONArray(request("/rest/v1/user_blocks?select=blocked_id&blocker_id=eq.$userId"))
+        val ids=(0 until rows.length()).map{rows.getJSONObject(it).getString("blocked_id")}
+        if(ids.isEmpty()) return emptyList()
+        val filter=ids.joinToString(",","(",")")
+        val profiles=JSONArray(request("/rest/v1/profiles?select=id,username,display_name&id=in.$filter"))
+        return (0 until profiles.length()).map{val x=profiles.getJSONObject(it);Person(x.getString("id"),x.getString("username"),x.optString("display_name"))}
     }
     fun loadProfile():Pair<String,String?> {
         val rows=JSONArray(request("/rest/v1/profiles?select=display_name,avatar_url&id=eq.$userId&limit=1"))
@@ -402,6 +413,8 @@ fun OrelApp() {
     var profileName by remember { mutableStateOf("") }
     var profileAvatarUrl by remember { mutableStateOf<String?>(null) }
     var showProfileEditor by remember { mutableStateOf(false) }
+    var showBlockedUsers by remember { mutableStateOf(false) }
+    var blockedPeople by remember { mutableStateOf(listOf<Person>()) }
     fun launch(block:suspend ()->Unit) { scope.launch { busy=true; error=""; try { block() } catch(e:Exception){ error=e.message ?: "Ошибка" } finally { busy=false } } }
     fun makeRtc(callId:String,peerId:String,video:Boolean):OrelRtcEngine {
         val engine=OrelRtcEngine(context,
@@ -579,6 +592,11 @@ fun OrelApp() {
         background=remote.color(remote.backgroundColor,0xFF101820.toInt()),
         surface=remote.color(remote.surfaceColor,0xFF17232D.toInt())
     )) {
+        if(showBlockedUsers) AlertDialog(
+            onDismissRequest={showBlockedUsers=false},title={Text("Заблокированные")},
+            text={Column { if(blockedPeople.isEmpty()) Text("Список пуст") else blockedPeople.forEach{p->Row(verticalAlignment=Alignment.CenterVertically){Text("@"+p.username,modifier=Modifier.weight(1f));TextButton(onClick={launch { withContext(Dispatchers.IO){api.unblockUser(p.id)}; blockedPeople=blockedPeople.filter{it.id!=p.id} }}){Text("Разблокировать")}}} }},
+            confirmButton={TextButton(onClick={showBlockedUsers=false}){Text("Закрыть")}}
+        )
         if(showProfileEditor) AlertDialog(
             onDismissRequest={showProfileEditor=false},
             title={Text("Мой профиль")},
@@ -635,6 +653,7 @@ fun OrelApp() {
                         else enablePush()
                     }, modifier = Modifier.fillMaxWidth()) { Text("Включить push-уведомления") }
                     OutlinedButton(onClick={showProfileEditor=true},modifier=Modifier.fillMaxWidth()) { Text("Мой профиль") }
+                    TextButton(onClick={launch { blockedPeople=withContext(Dispatchers.IO){api.blockedUsers()}; showBlockedUsers=true }}) { Text("Заблокированные пользователи") }
                     if(remote.announcement.isNotBlank()) {
                         Surface(color=MaterialTheme.colorScheme.primaryContainer, shape=MaterialTheme.shapes.medium, modifier=Modifier.fillMaxWidth().padding(bottom=10.dp)) {
                             Text(remote.announcement, modifier=Modifier.padding(12.dp), color=MaterialTheme.colorScheme.onPrimaryContainer)
