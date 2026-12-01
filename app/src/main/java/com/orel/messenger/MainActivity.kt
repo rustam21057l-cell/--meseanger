@@ -585,7 +585,8 @@ fun OrelApp() {
             val members=withContext(Dispatchers.IO) { api.conversationMembers(chat.id) }
             if(members.size<2) throw IOException("В группе пока нет других участников")
             if(members.size>6) throw IOException("Пока поддерживается до 6 участников в одном голосовом звонке")
-            val callId=withContext(Dispatchers.IO) { api.startCall(chat.id,"group_audio"); api.joinCall(callId); api.setCallStatus(callId,"accepted"); callId }
+            val callId=withContext(Dispatchers.IO) { api.startCall(chat.id,"group_audio") }
+            withContext(Dispatchers.IO) { api.joinCall(callId); api.setCallStatus(callId,"accepted") }
             val iceServers=withContext(Dispatchers.IO) { api.turnIceServers() }
             groupIceServers=iceServers
             currentCallId=callId; currentPeerId=null; callVideo=false; groupCall=true
