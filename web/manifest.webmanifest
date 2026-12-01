@@ -1,0 +1,21 @@
+{
+  "id": "./",
+  "name": "ОРЁЛ — мессенджер",
+  "short_name": "ОРЁЛ",
+  "description": "Быстрый мессенджер для общения",
+  "lang": "ru",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#17212b",
+  "theme_color": "#17212b",
+  "icons": [
+    {
+      "src": "./eagle.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
