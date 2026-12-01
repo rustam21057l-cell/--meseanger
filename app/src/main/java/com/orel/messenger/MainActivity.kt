@@ -360,7 +360,7 @@ fun OrelApp() {
     fun launch(block:suspend ()->Unit) { scope.launch { busy=true; error=""; try { block() } catch(e:Exception){ error=e.message ?: "Ошибка" } finally { busy=false } } }
     fun makeRtc(callId:String,peerId:String,video:Boolean):OrelRtcEngine {
         val engine=OrelRtcEngine(context,
-            onIce={ ice -> scope.launch { try { api.sendSignal(callId,peerId,"ice",JSONObject().put("mid",ice.sdpMid).put("line",ice.sdpMLineIndex).put("candidate",ice.sdp)) } catch(e:Exception) { error=e.message ?: "Ошибка ICE" } } },
+            onIce={ ice -> scope.launch { try { withContext(Dispatchers.IO) { api.sendSignal(callId,peerId,"ice",JSONObject().put("mid",ice.sdpMid).put("line",ice.sdpMLineIndex).put("candidate",ice.sdp)) } } catch(e:Exception) { error=e.message ?: "Ошибка ICE" } } },
             onRemoteVideo={ track -> remoteVideoTrack=track },
             onState={ state -> callStatus=state }
         )
@@ -680,4 +680,22 @@ fun OrelApp() {
             }
         }
     }
+}
+
+@Composable
+fun OrelVideoSurface(track:VideoTrack?,engine:OrelRtcEngine?,modifier:Modifier=Modifier) {
+    val context=androidx.compose.ui.platform.LocalContext.current
+    val renderer=remember(engine) { org.webrtc.SurfaceViewRenderer(context) }
+    DisposableEffect(engine,renderer) {
+        if(engine!=null) {
+            renderer.init(engine.eglContext,null)
+            renderer.setEnableHardwareScaler(true)
+        }
+        onDispose { renderer.release() }
+    }
+    DisposableEffect(track,renderer) {
+        track?.addSink(renderer)
+        onDispose { track?.removeSink(renderer) }
+    }
+    AndroidView(factory={renderer},modifier=modifier)
 }
