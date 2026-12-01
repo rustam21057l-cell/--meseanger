@@ -1,6 +1,14 @@
 package com.orel.messenger
 
 import android.os.Bundle
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import org.unifiedpush.android.connector.PushService
+import org.unifiedpush.android.connector.UnifiedPush
+import org.unifiedpush.android.connector.data.PushEndpoint
+import org.unifiedpush.android.connector.data.PushMessage
 import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
@@ -183,6 +191,36 @@ class Api(context: Context) {
     }
 }
 
+
+class OrelPushService : PushService() {
+    override fun onNewEndpoint(endpoint: PushEndpoint, instance: String) {
+        getSharedPreferences("orel_push", Context.MODE_PRIVATE).edit()
+            .putString("endpoint", endpoint.url).apply()
+    }
+    override fun onMessage(message: PushMessage, instance: String) {
+        if (!message.decrypted) return
+        val raw = message.content.toString(Charsets.UTF_8)
+        val data = try { JSONObject(raw) } catch (_: Exception) { JSONObject().put("body", raw) }
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(NotificationChannel("orel_messages", "Сообщения ОРЁЛ", NotificationManager.IMPORTANCE_DEFAULT))
+        }
+        val title = data.optString("title", "ОРЁЛ")
+        val body = data.optString("body", "Новое сообщение")
+        val notification = NotificationCompat.Builder(this, "orel_messages")
+            .setSmallIcon(android.R.drawable.sym_action_chat)
+            .setContentTitle(title).setContentText(body)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT).setAutoCancel(true).build()
+        manager.notify((System.currentTimeMillis() % Int.MAX_VALUE).toInt(), notification)
+    }
+    override fun onRegistrationFailed(reason: org.unifiedpush.android.connector.FailedReason, instance: String) {
+        getSharedPreferences("orel_push", Context.MODE_PRIVATE).edit().putString("error", reason.name).apply()
+    }
+    override fun onUnregistered(instance: String) {
+        getSharedPreferences("orel_push", Context.MODE_PRIVATE).edit().remove("endpoint").apply()
+    }
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState:Bundle?) { super.onCreate(savedInstanceState); setContent { OrelApp() } }
 }
@@ -245,6 +283,12 @@ fun OrelApp() {
                     TextButton(onClick={register=!register}) { Text(if(register) "Уже есть аккаунт? Войти" else "Создать аккаунт") }
                     Text("Вход по логину и паролю. Номер телефона не нужен.",style=MaterialTheme.typography.bodySmall)
                 } else if(active==null) {
+                    Button(onClick = {
+                        UnifiedPush.tryUseCurrentOrDefaultDistributor(context) { success ->
+                            if (success) UnifiedPush.register(context, messageForDistributor = "ОРЁЛ Messenger")
+                            else error = "Не найден распределитель UnifiedPush. Установи ntfy или другой совместимый распределитель."
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Включить push-уведомления") }
                     if(remote.announcement.isNotBlank()) {
                         Surface(color=MaterialTheme.colorScheme.primaryContainer, shape=MaterialTheme.shapes.medium, modifier=Modifier.fillMaxWidth().padding(bottom=10.dp)) {
                             Text(remote.announcement, modifier=Modifier.padding(12.dp), color=MaterialTheme.colorScheme.onPrimaryContainer)
