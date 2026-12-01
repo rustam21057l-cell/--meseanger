@@ -203,8 +203,28 @@ class Api(context: Context) {
             x.optLong("attachment_size",0)
         ) }
     }
-    fun send(chat:String,body:String) {
-        request("/rest/v1/messages","POST",JSONObject().put("conversation_id",chat).put("sender_id",userId).put("body",body).toString())
+    fun send(chat:String,body:String,replyTo:String?=null,forwardedFrom:String?=null) {
+        val payload=JSONObject().put("conversation_id",chat).put("sender_id",userId).put("body",body)
+        if(replyTo!=null) payload.put("reply_to_id",replyTo)
+        if(forwardedFrom!=null) payload.put("forwarded_from_id",forwardedFrom)
+        request("/rest/v1/messages","POST",payload.toString())
+    }
+    fun editMessage(messageId:String,body:String) {
+        request("/rest/v1/messages?id=eq.$messageId","PATCH",JSONObject().put("body",body).put("edited_at",java.time.Instant.now().toString()).toString())
+    }
+    fun deleteMessage(messageId:String) { request("/rest/v1/messages?id=eq.$messageId","DELETE") }
+    fun addReaction(messageId:String,emoji:String) {
+        request("/rest/v1/message_reactions","POST",JSONObject().put("message_id",messageId).put("user_id",userId).put("emoji",emoji).toString())
+    }
+    fun markRead(messageId:String) {
+        try { request("/rest/v1/message_reads","POST",JSONObject().put("message_id",messageId).put("user_id",userId).toString()) } catch (_:Exception) {}
+    }
+    fun savePushEndpoint(endpoint:String) {
+        try { request("/rest/v1/push_subscriptions","POST",JSONObject().put("user_id",userId).put("endpoint",endpoint).put("instance","android").toString()) } catch (_:Exception) {}
+    }
+    fun conversationMembers(chat:String):List<String> {
+        val a=JSONArray(request("/rest/v1/conversation_members?select=user_id&conversation_id=eq.$chat"))
+        return (0 until a.length()).map{a.getJSONObject(it).getString("user_id")}
     }
     fun sendAttachment(chat:String,uri:Uri,context:Context) {
         val resolver=context.contentResolver
@@ -295,6 +315,8 @@ fun OrelApp() {
     var busy by remember { mutableStateOf(false) }; var error by remember { mutableStateOf("") }
     var people by remember { mutableStateOf(listOf<Person>()) }; var chats by remember { mutableStateOf(listOf<Chat>()) }
     var active by remember { mutableStateOf<Chat?>(null) }; var messages by remember { mutableStateOf(listOf<Message>()) }
+    var replyTo by remember { mutableStateOf<Message?>(null) }
+    var editingMessage by remember { mutableStateOf<Message?>(null) }
     fun launch(block:suspend ()->Unit) { scope.launch { busy=true; error=""; try { block() } catch(e:Exception){ error=e.message ?: "Ошибка" } finally { busy=false } } }
     val filePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val chatId=active?.id
@@ -320,10 +342,21 @@ fun OrelApp() {
             } catch (_:Exception) { /* keep cached config */ }
         }
     }
-    LaunchedEffect(logged) { if(logged) launch { chats=withContext(Dispatchers.IO) { api.chats() } } }
+    LaunchedEffect(logged) { if(logged) launch {
+        chats=withContext(Dispatchers.IO) { api.chats() }
+        val endpoint=context.getSharedPreferences("orel_push",Context.MODE_PRIVATE).getString("endpoint",null)
+        if(!endpoint.isNullOrBlank()) withContext(Dispatchers.IO) { api.savePushEndpoint(endpoint) }
+    } }
     LaunchedEffect(active?.id) {
         val id=active?.id ?: return@LaunchedEffect
-        while(true) { try { messages=withContext(Dispatchers.IO){api.messages(id)} } catch(e:Exception){ error=e.message ?: "Ошибка" }; delay(3000) }
+        while(true) {
+            try {
+                val fresh=withContext(Dispatchers.IO){api.messages(id)}
+                messages=fresh
+                withContext(Dispatchers.IO) { fresh.filter{it.sender!=api.userId}.forEach{api.markRead(it.id)} }
+            } catch(e:Exception){ error=e.message ?: "Ошибка" }
+            delay(3000)
+        }
     }
     MaterialTheme(colorScheme=darkColorScheme(
         primary=remote.color(remote.primaryColor,0xFF69B7FF.toInt()),
@@ -416,15 +449,38 @@ fun OrelApp() {
                                         }
                                         if(m.body.isNotBlank() && m.attachmentPath==null) Text(m.body)
                                         else if(m.attachmentPath!=null) Text(m.body,style=MaterialTheme.typography.bodySmall)
+                                        Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                                            TextButton(onClick={replyTo=m; editingMessage=null; draft=""}) { Text("Ответить") }
+                                            TextButton(onClick={launch { withContext(Dispatchers.IO) { api.addReaction(m.id,"❤️") }; messages=withContext(Dispatchers.IO){api.messages(active!!.id)} }}) { Text("❤️") }
+                                            if(m.sender==api.userId && m.attachmentPath==null) {
+                                                TextButton(onClick={editingMessage=m; draft=m.body}) { Text("Изменить") }
+                                                TextButton(onClick={launch { withContext(Dispatchers.IO){api.deleteMessage(m.id)}; messages=withContext(Dispatchers.IO){api.messages(active!!.id)} }}) { Text("Удалить") }
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
+                    if(replyTo!=null) Row(verticalAlignment=Alignment.CenterVertically) {
+                        Text("Ответ: "+replyTo!!.body.take(45),modifier=Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
+                        TextButton(onClick={replyTo=null}) { Text("Отмена") }
+                    }
+                    if(editingMessage!=null) Row(verticalAlignment=Alignment.CenterVertically) {
+                        Text("Редактирование",modifier=Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
+                        TextButton(onClick={editingMessage=null; draft=""}) { Text("Отмена") }
+                    }
                     Row(verticalAlignment=Alignment.CenterVertically) {
                         IconButton(enabled=!busy,onClick={filePicker.launch(arrayOf("*/*"))}) { Text("＋") }
-                        OutlinedTextField(draft,{draft=it},modifier=Modifier.weight(1f),placeholder={Text("Сообщение…")},maxLines=4)
-                        IconButton(enabled=draft.isNotBlank()&&!busy,onClick={val text=draft; val chatId=active!!.id; draft=""; launch { messages=withContext(Dispatchers.IO) { api.send(chatId,text); api.messages(chatId) } }}) { Icon(Icons.Default.Send,"Отправить") }
+                        OutlinedTextField(draft,{draft=it},modifier=Modifier.weight(1f),placeholder={Text(if(editingMessage!=null) "Изменить сообщение…" else "Сообщение…")},maxLines=4)
+                        IconButton(enabled=draft.isNotBlank()&&!busy,onClick={
+                            val text=draft; val chatId=active!!.id; val edit=editingMessage; val reply=replyTo
+                            draft=""; editingMessage=null; replyTo=null
+                            launch { messages=withContext(Dispatchers.IO) {
+                                if(edit!=null) api.editMessage(edit.id,text) else api.send(chatId,text,reply?.id)
+                                api.messages(chatId)
+                            } }
+                        }) { Icon(Icons.Default.Send,if(editingMessage!=null) "Сохранить" else "Отправить") }
                     }
                 }
                 if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
