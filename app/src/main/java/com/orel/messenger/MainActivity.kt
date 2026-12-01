@@ -14,6 +14,7 @@ import android.widget.MediaController
 import coil.compose.AsyncImage
 import java.io.File
 import android.app.NotificationChannel
+import android.app.PendingIntent
 import android.app.NotificationManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
@@ -323,9 +324,11 @@ class OrelPushService : PushService() {
         }
         val title = data.optString("title", "ОРЁЛ")
         val body = data.optString("body", "Новое сообщение")
+        val openApp=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(this, "orel_messages")
             .setSmallIcon(android.R.drawable.sym_action_chat)
             .setContentTitle(title).setContentText(body)
+            .setContentIntent(openApp)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT).setAutoCancel(true).build()
         manager.notify((System.currentTimeMillis() % Int.MAX_VALUE).toInt(), notification)
     }
