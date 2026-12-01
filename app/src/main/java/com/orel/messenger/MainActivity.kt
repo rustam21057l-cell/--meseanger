@@ -4,6 +4,10 @@ import android.os.Bundle
 import android.net.Uri
 import android.content.Intent
 import android.provider.OpenableColumns
+import android.content.ContentValues
+import android.provider.MediaStore
+import android.media.MediaRecorder
+import java.io.File
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
@@ -226,7 +230,7 @@ class Api(context: Context) {
         val a=JSONArray(request("/rest/v1/conversation_members?select=user_id&conversation_id=eq.$chat"))
         return (0 until a.length()).map{a.getJSONObject(it).getString("user_id")}
     }
-    fun sendAttachment(chat:String,uri:Uri,context:Context) {
+    fun sendAttachment(chat:String,uri:Uri,context:Context,forcedType:String?=null) {
         val resolver=context.contentResolver
         val mime=resolver.getType(uri) ?: "application/octet-stream"
         var name="file"
@@ -244,7 +248,7 @@ class Api(context: Context) {
         client.newCall(req).execute().use { response ->
             if(!response.isSuccessful) throw IOException("Не удалось загрузить файл: HTTP ${response.code}")
         }
-        val kind=when {
+        val kind=forcedType ?: when {
             mime.startsWith("image/")->"image"
             mime.startsWith("video/")->"video"
             mime.startsWith("audio/")->"voice"
@@ -271,7 +275,6 @@ class OrelPushService : PushService() {
             .putString("endpoint", endpoint.url).apply()
     }
     override fun onMessage(message: PushMessage, instance: String) {
-        if (!message.decrypted) return
         val raw = message.content.toString(Charsets.UTF_8)
         val data = try { JSONObject(raw) } catch (_: Exception) { JSONObject().put("body", raw) }
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -324,6 +327,48 @@ fun OrelApp() {
             withContext(Dispatchers.IO) { api.sendAttachment(chatId,uri,context) }
             messages=withContext(Dispatchers.IO) { api.messages(chatId) }
         }
+    }
+    val photoUri=remember { mutableStateOf<Uri?>(null) }
+    val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val uri=photoUri.value; val chatId=active?.id
+        if(ok && uri!=null && chatId!=null) launch {
+            withContext(Dispatchers.IO) { api.sendAttachment(chatId,uri,context,"image") }
+            messages=withContext(Dispatchers.IO) { api.messages(chatId) }
+        }
+    }
+    val videoUri=remember { mutableStateOf<Uri?>(null) }
+    val videoPicker=rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo()) { ok ->
+        val uri=videoUri.value; val chatId=active?.id
+        if(ok && uri!=null && chatId!=null) launch {
+            withContext(Dispatchers.IO) { api.sendAttachment(chatId,uri,context,"video_note") }
+            messages=withContext(Dispatchers.IO) { api.messages(chatId) }
+        }
+    }
+    var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var voiceFile by remember { mutableStateOf<File?>(null) }
+    var isRecording by remember { mutableStateOf(false) }
+    val micPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if(granted) {
+            try {
+                val file=File(context.cacheDir,"voice_"+UUID.randomUUID()+".m4a")
+                val rec=MediaRecorder(context).apply {
+                    setAudioSource(MediaRecorder.AudioSource.MIC)
+                    setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                    setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                    setOutputFile(file.absolutePath)
+                    prepare()
+                    start()
+                }
+                voiceFile=file; recorder=rec; isRecording=true
+            } catch(e:Exception) { error=e.message ?: "Не удалось начать запись" }
+        } else error="Нужно разрешение на микрофон"
+    }
+    fun createMediaUri(video:Boolean):Uri? {
+        val values=ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME,"orel_"+UUID.randomUUID()+(if(video) ".mp4" else ".jpg"))
+            put(MediaStore.MediaColumns.MIME_TYPE,if(video) "video/mp4" else "image/jpeg")
+        }
+        return context.contentResolver.insert(if(video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values)
     }
     LaunchedEffect(Unit) {
         launch {
@@ -471,6 +516,20 @@ fun OrelApp() {
                         TextButton(onClick={editingMessage=null; draft=""}) { Text("Отмена") }
                     }
                     Row(verticalAlignment=Alignment.CenterVertically) {
+                        IconButton(enabled=!busy,onClick={photoUri.value=createMediaUri(false); photoUri.value?.let{photoPicker.launch(it)}}) { Text("📷") }
+                        IconButton(enabled=!busy,onClick={videoUri.value=createMediaUri(true); videoUri.value?.let{videoPicker.launch(it)}}) { Text("🎥") }
+                        IconButton(enabled=!busy,onClick={
+                            if(isRecording) {
+                                try {
+                                    recorder?.stop(); recorder?.release(); recorder=null; isRecording=false
+                                    val file=voiceFile; val chatId=active!!.id
+                                    if(file!=null) launch {
+                                        withContext(Dispatchers.IO) { api.sendAttachment(chatId,Uri.fromFile(file),context,"voice") }
+                                        messages=withContext(Dispatchers.IO) { api.messages(chatId) }
+                                    }
+                                } catch(e:Exception) { error=e.message ?: "Запись не сохранена"; recorder?.release(); recorder=null; isRecording=false }
+                            } else micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
+                        }) { Text(if(isRecording) "■" else "🎙") }
                         IconButton(enabled=!busy,onClick={filePicker.launch(arrayOf("*/*"))}) { Text("＋") }
                         OutlinedTextField(draft,{draft=it},modifier=Modifier.weight(1f),placeholder={Text(if(editingMessage!=null) "Изменить сообщение…" else "Сообщение…")},maxLines=4)
                         IconButton(enabled=draft.isNotBlank()&&!busy,onClick={
