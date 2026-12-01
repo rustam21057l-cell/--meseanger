@@ -158,7 +158,9 @@ class Api(context: Context) {
         persistSession(j)
     }
     fun search(q:String):List<Person> {
-        val enc = java.net.URLEncoder.encode(q.trim(),"UTF-8").replace("+", "%20")
+        val normalized = q.trim().removePrefix("@").trim()
+        if (normalized.isBlank()) return emptyList()
+        val enc = java.net.URLEncoder.encode(normalized,"UTF-8").replace("+", "%20")
         val a=JSONArray(request("/rest/v1/profiles?select=id,username,display_name&username=ilike.*$enc*&limit=30"))
         return (0 until a.length()).map { val x=a.getJSONObject(it); Person(x.getString("id"),x.getString("username"),x.optString("display_name")) }.filter { it.id != userId }
     }
@@ -249,7 +251,7 @@ fun OrelApp() {
                         }
                     }
                     if(remote.userSearch && remote.privateChats) {
-                        OutlinedTextField(query,{query=it},label={Text("Найти пользователя по логину")},modifier=Modifier.fillMaxWidth(),trailingIcon={ TextButton(onClick={launch { people=withContext(Dispatchers.IO) { api.search(query) } }}) { Text("Найти") } })
+                        OutlinedTextField(query,{query=it},label={Text("Найти пользователя по @username")},placeholder={Text("@PROTO")},modifier=Modifier.fillMaxWidth(),trailingIcon={ TextButton(onClick={launch { people=withContext(Dispatchers.IO) { api.search(query) } }}) { Text("Найти") } })
                     }
                     if(people.isNotEmpty()) {
                         Text("Пользователи",style=MaterialTheme.typography.titleMedium)
