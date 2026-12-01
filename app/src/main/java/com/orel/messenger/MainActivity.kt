@@ -231,7 +231,15 @@ class Api(context: Context) {
     fun editMessage(messageId:String,body:String) {
         request("/rest/v1/messages?id=eq.$messageId","PATCH",JSONObject().put("body",body).put("edited_at",java.time.Instant.now().toString()).toString())
     }
-    fun deleteMessage(messageId:String) { request("/rest/v1/messages?id=eq.$messageId","DELETE") }
+    fun deleteMessage(messageId:String) {
+        val rows=JSONArray(request("/rest/v1/messages?select=attachment_path&id=eq.$messageId"))
+        val path=if(rows.length()>0) rows.getJSONObject(0).optString("attachment_path").takeIf{it.isNotBlank()} else null
+        if(path!=null) try {
+            val safe=path.split("/").joinToString("/"){java.net.URLEncoder.encode(it,"UTF-8").replace("+","%20")}
+            request("/storage/v1/object/orel-chat-media/$safe","DELETE")
+        } catch (_:Exception) {}
+        request("/rest/v1/messages?id=eq.$messageId","DELETE")
+    }
     fun toggleReaction(messageId:String,emoji:String) {
         val em=java.net.URLEncoder.encode(emoji,"UTF-8")
         val rows=JSONArray(request("/rest/v1/message_reactions?select=id&message_id=eq.$messageId&user_id=eq.$userId&emoji=eq.$em"))
