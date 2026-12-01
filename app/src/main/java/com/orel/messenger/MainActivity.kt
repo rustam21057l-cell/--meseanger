@@ -245,6 +245,30 @@ class Api(context: Context) {
     fun blockUser(user:String) {
         request("/rest/v1/user_blocks","POST",JSONObject().put("blocker_id",userId).put("blocked_id",user).toString())
     }
+    fun loadProfile():Pair<String,String?> {
+        val rows=JSONArray(request("/rest/v1/profiles?select=display_name,avatar_url&id=eq.$userId&limit=1"))
+        if(rows.length()==0) return Pair("",null)
+        val row=rows.getJSONObject(0)
+        return Pair(row.optString("display_name"),row.optString("avatar_url").takeIf{it.isNotBlank()})
+    }
+    fun updateProfile(display:String,avatarUrl:String?=null) {
+        val data=JSONObject().put("display_name",display.trim().take(40))
+        if(avatarUrl!=null) data.put("avatar_url",avatarUrl)
+        request("/rest/v1/profiles?id=eq.$userId","PATCH",data.toString())
+    }
+    fun uploadAvatar(uri:Uri,context:Context):String {
+        val mime=context.contentResolver.getType(uri) ?: "image/jpeg"
+        if(mime !in listOf("image/jpeg","image/png","image/webp")) throw IOException("Поддерживаются JPG, PNG и WebP")
+        val bytes=context.contentResolver.openInputStream(uri)?.use{it.readBytes()} ?: throw IOException("Не удалось прочитать фото")
+        if(bytes.size>5*1024*1024) throw IOException("Фото больше 5 МБ")
+        val ext=when(mime){"image/png"->"png";"image/webp"->"webp";else->"jpg"}
+        val path="$userId/avatar_"+UUID.randomUUID()+"."+ext
+        val req=Request.Builder().url("$BASE/storage/v1/object/orel-avatars/$path").header("apikey",API_KEY)
+            .header("Authorization","Bearer ${accessToken ?: throw IOException("Нет авторизации")}")
+            .header("Content-Type",mime).post(bytes.toRequestBody(mime.toMediaType())).build()
+        client.newCall(req).execute().use{if(!it.isSuccessful) throw IOException("Не удалось загрузить аватар: HTTP ${it.code}")}
+        return "$BASE/storage/v1/object/public/orel-avatars/$path"
+    }
     fun savePushEndpoint(endpoint:String) {
         request("/rest/v1/push_subscriptions","POST",JSONObject().put("user_id",userId).put("endpoint",endpoint).put("instance","android").toString())
     }
@@ -375,6 +399,9 @@ fun OrelApp() {
     var seenSignalIds by remember { mutableStateOf(setOf<String>()) }
     var pendingCallMode by remember { mutableStateOf<Boolean?>(null) }
     var pendingIncomingCall by remember { mutableStateOf<CallSignal?>(null) }
+    var profileName by remember { mutableStateOf("") }
+    var profileAvatarUrl by remember { mutableStateOf<String?>(null) }
+    var showProfileEditor by remember { mutableStateOf(false) }
     fun launch(block:suspend ()->Unit) { scope.launch { busy=true; error=""; try { block() } catch(e:Exception){ error=e.message ?: "Ошибка" } finally { busy=false } } }
     fun makeRtc(callId:String,peerId:String,video:Boolean):OrelRtcEngine {
         val engine=OrelRtcEngine(context,
@@ -401,6 +428,13 @@ fun OrelApp() {
         UnifiedPush.tryUseCurrentOrDefaultDistributor(context) { success ->
             if (success) UnifiedPush.register(context, messageForDistributor = "ОРЁЛ Messenger")
             else error = "Не найден распределитель UnifiedPush. Установи ntfy или другой совместимый распределитель."
+        }
+    }
+    val avatarPicker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if(uri!=null) launch {
+            val url=withContext(Dispatchers.IO) { api.uploadAvatar(uri,context) }
+            withContext(Dispatchers.IO) { api.updateProfile(profileName,url) }
+            profileAvatarUrl=url
         }
     }
     val notificationPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -496,6 +530,7 @@ fun OrelApp() {
     }
     LaunchedEffect(logged) { if(logged) {
         launch { chats=withContext(Dispatchers.IO) { api.chats() } }
+        launch { val profile=withContext(Dispatchers.IO) { api.loadProfile() }; profileName=profile.first; profileAvatarUrl=profile.second }
         while(isActive) {
             val prefs=context.getSharedPreferences("orel_push",Context.MODE_PRIVATE)
             val endpoint=prefs.getString("endpoint",null)
@@ -544,6 +579,17 @@ fun OrelApp() {
         background=remote.color(remote.backgroundColor,0xFF101820.toInt()),
         surface=remote.color(remote.surfaceColor,0xFF17232D.toInt())
     )) {
+        if(showProfileEditor) AlertDialog(
+            onDismissRequest={showProfileEditor=false},
+            title={Text("Мой профиль")},
+            text={Column {
+                if(profileAvatarUrl!=null) AsyncImage(model=profileAvatarUrl,contentDescription="Аватар",modifier=Modifier.size(84.dp))
+                TextButton(onClick={avatarPicker.launch("image/*")}) { Text("Изменить фото") }
+                OutlinedTextField(profileName,{profileName=it},label={Text("Имя")},singleLine=true)
+            }},
+            confirmButton={TextButton(onClick={launch { withContext(Dispatchers.IO) { api.updateProfile(profileName) }; showProfileEditor=false }}) { Text("Сохранить") }},
+            dismissButton={TextButton(onClick={showProfileEditor=false}) { Text("Закрыть") }}
+        )
         if(incomingCall!=null) AlertDialog(
             onDismissRequest={}, title={Text("Входящий звонок")},
             text={Text(if(incomingCall!!.payload.optBoolean("video")) "Видеозвонок" else "Голосовой звонок")},
@@ -588,6 +634,7 @@ fun OrelApp() {
                             notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                         else enablePush()
                     }, modifier = Modifier.fillMaxWidth()) { Text("Включить push-уведомления") }
+                    OutlinedButton(onClick={showProfileEditor=true},modifier=Modifier.fillMaxWidth()) { Text("Мой профиль") }
                     if(remote.announcement.isNotBlank()) {
                         Surface(color=MaterialTheme.colorScheme.primaryContainer, shape=MaterialTheme.shapes.medium, modifier=Modifier.fillMaxWidth().padding(bottom=10.dp)) {
                             Text(remote.announcement, modifier=Modifier.padding(12.dp), color=MaterialTheme.colorScheme.onPrimaryContainer)
