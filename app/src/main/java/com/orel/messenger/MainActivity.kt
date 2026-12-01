@@ -563,8 +563,10 @@ fun OrelApp() {
                 val signals=withContext(Dispatchers.IO){api.pendingSignals()}
                 for(signal in signals.filter{it.id !in seenSignalIds}) {
                     seenSignalIds=seenSignalIds+signal.id
-                    if(signal.type=="offer" && currentCallId==null) incomingCall=signal
-                    else if(signal.callId==currentCallId) when(signal.type) {
+                    if(signal.type=="offer") {
+                        if(currentCallId==null) incomingCall=signal
+                        else withContext(Dispatchers.IO) { api.sendSignal(signal.callId,signal.senderId,"busy",JSONObject()); api.setCallStatus(signal.callId,"missed") }
+                    } else if(signal.callId==currentCallId) when(signal.type) {
                         "answer" -> callEngine?.setRemote(SessionDescription.Type.ANSWER,signal.payload.optString("sdp"))
                         "ice" -> callEngine?.addRemoteIce(signal.payload.optString("mid").takeIf{it!="null"},signal.payload.optInt("line"),signal.payload.optString("candidate"))
                         "hangup","busy" -> { callEngine?.close(); callEngine=null; currentCallId=null; currentPeerId=null; callStatus="Звонок завершён"; remoteVideoTrack=null; localVideoTrack=null }
