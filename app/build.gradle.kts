@@ -46,5 +46,6 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.unifiedpush.android:connector:3.3.5")
     implementation("io.github.webrtc-sdk:android:150.7871.09")
+    implementation("io.coil-kt:coil-compose:2.7.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
