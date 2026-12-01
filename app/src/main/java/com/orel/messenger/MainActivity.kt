@@ -65,7 +65,7 @@ private val JSON = "application/json; charset=utf-8".toMediaType()
 
 data class Person(val id:String, val username:String, val displayName:String)
 data class Chat(val id:String, val title:String)
-data class Message(val id:String, val sender:String, val body:String, val time:String, val type:String="text", val attachmentPath:String?=null, val attachmentName:String?=null, val attachmentMime:String?=null, val attachmentSize:Long=0, val read:Boolean=false, val reactions:String="")
+data class Message(val id:String, val sender:String, val body:String, val time:String, val type:String="text", val attachmentPath:String?=null, val attachmentName:String?=null, val attachmentMime:String?=null, val attachmentSize:Long=0, val read:Boolean=false, val reactions:String="", val replyToId:String?=null, val forwardedFromId:String?=null, val editedAt:String?=null)
 data class CallSignal(val id:String,val callId:String,val senderId:String,val type:String,val payload:JSONObject)
 data class RemoteSection(val title:String, val body:String)
 data class RemoteConfig(
@@ -214,12 +214,15 @@ class Api(context: Context) {
         return (0 until a.length()).map { val x=a.getJSONObject(it); Chat(x.getString("id"),x.optString("title","Чат")) }
     }
     fun messages(chat:String):List<Message> {
-        val a=JSONArray(request("/rest/v1/messages?select=id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size&conversation_id=eq.$chat&order=created_at.asc&limit=200"))
+        val a=JSONArray(request("/rest/v1/messages?select=id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size,reply_to_id,forwarded_from_id,edited_at&conversation_id=eq.$chat&order=created_at.asc&limit=200"))
         return (0 until a.length()).map { val x=a.getJSONObject(it); Message(
             x.getString("id"),x.getString("sender_id"),x.optString("body"),x.optString("created_at"),
             x.optString("message_type","text"),x.optString("attachment_path").takeIf{v->v.isNotBlank()},
             x.optString("attachment_name").takeIf{v->v.isNotBlank()},x.optString("attachment_mime").takeIf{v->v.isNotBlank()},
-            x.optLong("attachment_size",0)
+            x.optLong("attachment_size",0),
+            replyToId=x.optString("reply_to_id").takeIf{v->v.isNotBlank() && v!="null"},
+            forwardedFromId=x.optString("forwarded_from_id").takeIf{v->v.isNotBlank() && v!="null"},
+            editedAt=x.optString("edited_at").takeIf{v->v.isNotBlank() && v!="null"}
         ) }
     }
     fun send(chat:String,body:String,replyTo:String?=null,forwardedFrom:String?=null) {
@@ -781,8 +784,14 @@ fun OrelApp() {
                                                 else -> TextButton(onClick={ if(url!=null) context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url))) }) { Text("📎 ${m.attachmentName ?: "Открыть вложение"}") }
                                             }
                                         }
+                                        if(m.replyToId!=null) {
+                                            val replied=messages.firstOrNull{it.id==m.replyToId}
+                                            Text("↳ "+(replied?.body ?: "Ответ на сообщение").take(70),style=MaterialTheme.typography.labelSmall)
+                                        }
+                                        if(m.forwardedFromId!=null) Text("Переслано",style=MaterialTheme.typography.labelSmall)
                                         if(m.body.isNotBlank() && m.attachmentPath==null) Text(m.body)
                                         else if(m.attachmentPath!=null) Text(m.body,style=MaterialTheme.typography.bodySmall)
+                                        if(m.editedAt!=null) Text("изменено",style=MaterialTheme.typography.labelSmall)
                                         Row(horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically) {
                                             if(m.sender==api.userId) Text(if(m.read) "✓✓" else "✓",style=MaterialTheme.typography.labelSmall)
                                             TextButton(onClick={replyTo=m; editingMessage=null; draft=""}) { Text("Ответить") }
