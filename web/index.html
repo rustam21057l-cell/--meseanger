@@ -2,15 +2,13 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0b1118"><meta name="description" content="ОРЁЛ — мессенджер">
+<meta name="theme-color" content="#17212b"><meta name="description" content="ОРЁЛ — мессенджер">
 <title>ОРЁЛ — мессенджер</title><link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-<div class="ambient ambient-a"></div><div class="ambient ambient-b"></div>
-<main id="app" class="app-shell">
+<div class="app-shell">
 <section id="auth" class="auth-screen">
-  <div class="brand-mark">О<span>Р</span></div>
-  <div class="eyebrow">СВОЯ СВЯЗЬ. СВОИ ЛЮДИ.</div>
+  <div class="brand-mark">О<span>Р</span></div><div class="eyebrow">СВОЯ СВЯЗЬ. СВОИ ЛЮДИ.</div>
   <h1>ОРЁЛ</h1><p class="auth-copy">Общайся без лишнего шума</p>
   <div class="auth-card">
     <div id="auth-intro"><h2>Рады видеть</h2><p>Войди или создай аккаунт, чтобы начать общение.</p></div>
@@ -19,37 +17,70 @@
       <label id="display-wrap" class="hidden">Как тебя называть<input id="display" autocomplete="nickname" placeholder="Твоё имя" maxlength="40"></label>
       <label>Пароль<input id="password" type="password" autocomplete="current-password" placeholder="Не менее 6 символов"></label>
     </div>
-    <div id="auth-actions" class="auth-actions">
-      <button class="button primary" id="register-open">Создать аккаунт</button>
-      <button class="button secondary" id="login-open">Войти</button>
-    </div>
-    <div id="auth-submit" class="hidden auth-actions">
-      <button class="button primary" id="submit-auth">Продолжить</button>
-      <button class="button secondary" id="back-auth">Назад</button>
-    </div>
+    <div id="auth-actions" class="auth-actions"><button class="button primary" id="register-open">Создать аккаунт</button><button class="button secondary" id="login-open">Войти</button></div>
+    <div id="auth-submit" class="hidden auth-actions"><button class="button primary" id="submit-auth">Продолжить</button><button class="button secondary" id="back-auth">Назад</button></div>
     <p id="auth-error" class="error" role="alert"></p>
-  </div>
-  <div class="auth-foot">ОРЁЛ · МЕССЕНДЖЕР</div>
+  </div><div class="auth-foot">ОРЁЛ · МЕССЕНДЖЕР</div>
 </section>
+
 <section id="messenger" class="messenger hidden">
   <aside class="sidebar">
-    <header class="side-header"><div class="brand-inline"><span class="brand-mini">О</span><div><b>ОРЁЛ</b><small>мессенджер</small></div></div><button id="profile-button" class="icon-button" aria-label="Профиль">⋯</button></header>
-    <div class="search-wrap"><span>⌕</span><input id="search" placeholder="Поиск по @username" autocomplete="off"></div>
+    <header class="side-header">
+      <div class="brand-inline"><span class="brand-mini">О</span><div><b>ОРЁЛ</b><small>мессенджер</small></div></div>
+      <button id="profile-button" class="icon-button" aria-label="Меню">☰</button>
+      <div id="profile-menu" class="popup-menu hidden">
+        <button data-action="profile">👤 Мой профиль</button><button data-action="settings">⚙️ Настройки</button>
+        <button data-action="new-channel">📢 Создать канал</button><button data-action="new-group">👥 Создать группу</button>
+        <button data-action="native">☎️ Звонки и медиа</button><button data-action="logout">↪ Выйти</button>
+      </div>
+    </header>
+    <div class="search-wrap"><span>⌕</span><input id="search" placeholder="Поиск людей и чатов" autocomplete="off"><button id="clear-search" class="clear-search hidden">×</button></div>
     <div id="search-results" class="search-results hidden"></div>
-    <div class="list-heading"><span>СООБЩЕНИЯ</span><button id="new-chat" class="text-button">＋ Новый чат</button></div>
-    <div id="chat-list" class="chat-list"><div class="loading">Загружаем чаты…</div></div>
-    <footer class="side-footer"><div class="online-dot"></div><span id="side-user">Вы в сети</span><button id="open-native-app" class="text-button">Звонки и медиа</button><button id="logout" class="text-button">Выйти</button></footer>
+    <nav class="filters" id="filters">
+      <button class="filter active" data-filter="all">Все</button><button class="filter" data-filter="private">Личные</button><button class="filter" data-filter="groups">Группы</button><button class="filter" data-filter="channels">Каналы</button>
+    </nav>
+    <div class="list-heading"><span id="list-title">СООБЩЕНИЯ</span><button id="new-chat" class="text-button">＋ Новый чат</button></div>
+    <div id="chat-list" class="chat-list"><div class="loading">Загружаем…</div></div>
+    <footer class="side-footer"><span class="online-dot"></span><span id="side-user">Вы в сети</span><button id="archive-filter" class="text-button">Архив</button></footer>
   </aside>
+
   <section class="conversation">
-    <div id="empty-state" class="empty-state"><div class="empty-orbit"><span>О</span></div><h2>Твоя связь начинается здесь</h2><p>Выбери чат слева или найди человека по имени пользователя.</p></div>
+    <div id="empty-state" class="empty-state"><div class="empty-orbit"><span>О</span></div><h2>Твоя связь начинается здесь</h2><p>Выбери чат, найди человека или открой интересный канал.</p><div class="quick-actions"><button id="quick-channel">📢 Найти каналы</button><button id="quick-settings">⚙️ Настройки</button></div></div>
     <div id="chat-view" class="chat-view hidden">
-      <header class="chat-header"><div id="chat-avatar" class="avatar">О</div><div class="chat-heading"><b id="chat-title">Чат</b><small id="chat-subtitle">переписка</small></div><button id="chat-refresh" class="icon-button" aria-label="Обновить">↻</button></header>
+      <header class="chat-header"><button id="back-to-list" class="icon-button mobile-back" aria-label="Назад">‹</button><div id="chat-avatar" class="avatar">О</div><div class="chat-heading"><b id="chat-title">Чат</b><small id="chat-subtitle">переписка</small></div><div class="header-actions"><button id="chat-search-toggle" class="icon-button" aria-label="Поиск">⌕</button><button id="chat-call" class="icon-button" aria-label="Звонок">☎</button><button id="chat-more" class="icon-button" aria-label="Ещё">⋯</button></div></header>
+      <div id="message-search-wrap" class="message-search hidden"><input id="message-search" placeholder="Найти в переписке…"><button id="message-search-close">×</button></div>
       <div id="messages" class="messages"><div class="loading">Загружаем сообщения…</div></div>
-      <form id="composer" class="composer"><input id="message-input" maxlength="4000" placeholder="Написать сообщение…" autocomplete="off"><button class="send-button" type="submit" aria-label="Отправить">➤</button></form>
+      <div id="reply-preview" class="reply-preview hidden"><span id="reply-label"></span><button id="reply-cancel">×</button></div>
+      <form id="composer" class="composer"><button type="button" id="attach-native" class="attach-button" aria-label="Вложения">＋</button><input id="message-input" maxlength="4000" placeholder="Сообщение…" autocomplete="off"><button class="send-button" type="submit" aria-label="Отправить">➤</button></form>
+    </div>
+
+    <div id="channel-view" class="channel-view hidden">
+      <header class="chat-header"><button id="channel-back" class="icon-button mobile-back" aria-label="Назад">‹</button><div id="channel-avatar" class="avatar channel-avatar">📢</div><div class="chat-heading"><b id="channel-title">Канал</b><small id="channel-subtitle">@channel</small></div><div class="header-actions"><button id="channel-more" class="icon-button" aria-label="Ещё">⋯</button></div></header>
+      <div id="channel-about" class="channel-about"></div>
+      <div id="channel-posts" class="messages channel-posts"></div>
+      <form id="channel-composer" class="composer hidden"><input id="channel-post-input" maxlength="5000" placeholder="Опубликовать сообщение…"><button class="send-button" type="submit">➤</button></form>
+      <div id="channel-join-bar" class="join-bar hidden"><button id="channel-join" class="button primary">Подписаться на канал</button></div>
     </div>
   </section>
 </section>
+
+<div id="settings-modal" class="modal hidden"><div class="modal-card settings-card">
+  <header class="modal-header"><div><small>ОРЁЛ</small><h2 id="settings-title">Настройки</h2></div><button class="icon-button" data-close="settings-modal">×</button></header>
+  <nav class="settings-tabs"><button class="active" data-tab="general">Основные</button><button data-tab="appearance">Оформление</button><button data-tab="privacy">Приватность</button><button data-tab="notifications">Уведомления</button></nav>
+  <div class="settings-content">
+    <section class="settings-pane" data-pane="general"><div class="profile-preview"><div class="avatar big-avatar" id="settings-avatar">О</div><div><b id="settings-name">Пользователь</b><small id="settings-handle">@username</small></div></div><label class="field-label">Отображаемое имя<input id="settings-display" maxlength="40" placeholder="Твоё имя"></label><div class="setting-row"><div><b>Компактный режим</b><small>Больше чатов на экране</small></div><input type="checkbox" id="setting-compact"></div><div class="setting-row"><div><b>Отправка клавишей Enter</b><small>Shift + Enter для новой строки</small></div><input type="checkbox" id="setting-enter"></div></section>
+    <section class="settings-pane hidden" data-pane="appearance"><label class="field-label">Тема<select id="setting-theme"><option value="dark">Тёмная</option><option value="light">Светлая</option><option value="system">Как в системе</option></select></label><div class="field-label">Цвет акцента<div class="accent-picker"><button data-accent="blue" class="accent-dot blue active" aria-label="Синий"></button><button data-accent="purple" class="accent-dot purple" aria-label="Фиолетовый"></button><button data-accent="green" class="accent-dot green" aria-label="Зелёный"></button><button data-accent="orange" class="accent-dot orange" aria-label="Оранжевый"></button><button data-accent="pink" class="accent-dot pink" aria-label="Розовый"></button></div></div><div class="setting-row"><div><b>Уменьшенные отступы</b><small>Компактный вид сообщений</small></div><input type="checkbox" id="setting-compact-appearance"></div></section>
+    <section class="settings-pane hidden" data-pane="privacy"><div class="setting-row"><div><b>Показывать статус «в сети»</b><small>Кто может видеть активность</small></div><input type="checkbox" id="setting-online"></div><div class="setting-row"><div><b>Отчёты о прочтении</b><small>Галочки у отправленных сообщений</small></div><input type="checkbox" id="setting-receipts"></div></section>
+    <section class="settings-pane hidden" data-pane="notifications"><div class="setting-row"><div><b>Уведомления</b><small>Разрешить уведомления приложения</small></div><input type="checkbox" id="setting-notifications"></div><p class="muted-note">Системные push-уведомления также зависят от разрешений Android и настройки доставки.</p></section>
+  </div>
+  <footer class="modal-footer"><span id="settings-status"></span><button id="settings-save" class="button primary">Сохранить</button></footer>
+</div></div>
+
+<div id="channel-modal" class="modal hidden"><div class="modal-card"><header class="modal-header"><div><small>НОВОЕ СООБЩЕСТВО</small><h2>Создать канал</h2></div><button class="icon-button" data-close="channel-modal">×</button></header><label class="field-label">Название канала<input id="new-channel-title" maxlength="64" placeholder="Например, Новости ОРЛА"></label><label class="field-label">Ссылка канала<input id="new-channel-username" maxlength="32" placeholder="orel_news"></label><label class="field-label">Описание<textarea id="new-channel-description" maxlength="500" rows="3" placeholder="О чём этот канал?"></textarea></label><p class="muted-note">Публичный канал можно будет найти и открыть через поиск.</p><button id="create-channel" class="button primary full-width">Создать канал</button></div></div>
+
+<div id="profile-modal" class="modal hidden"><div class="modal-card"><header class="modal-header"><div><small>АККАУНТ</small><h2>Мой профиль</h2></div><button class="icon-button" data-close="profile-modal">×</button></header><div class="profile-preview"><div class="avatar big-avatar" id="profile-avatar">О</div><div><b id="profile-display">Пользователь</b><small id="profile-handle">@username</small></div></div><div class="profile-info"><span>Твой ID</span><code id="profile-id"></code></div><button id="profile-open-settings" class="button secondary full-width">Изменить профиль и настройки</button></div></div>
+
 <div id="toast" class="toast" role="status"></div>
-</main>
+</div>
 <script src="./app.js"></script>
 </body></html>
