@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#17212b"><meta name="description" content="ОРЁЛ — мессенджер">
+<meta name="theme-color" content="#17212b"><meta name="description" content="ОРЁЛ — быстрый мессенджер для общения"><meta name="application-name" content="ОРЁЛ"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="ОРЁЛ"><link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./eagle.svg">
 <title>ОРЁЛ — мессенджер</title><link rel="icon" type="image/svg+xml" href="./eagle.svg"><link rel="stylesheet" href="./styles.css">
 </head>
 <body>
@@ -82,5 +82,5 @@
 
 <div id="toast" class="toast" role="status"></div>
 </div>
-<script src="./app.js"></script>
+<script src="./app.js"></script><script>if("serviceWorker" in navigator && location.protocol === "https:"){window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js",{scope:"./"}).catch(()=>{}));}</script>
 </body></html>
