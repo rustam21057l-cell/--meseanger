@@ -69,6 +69,7 @@ import java.util.UUID
 
 private const val BASE = "https://soojqhqehcsvlqgchynp.supabase.co"
 private const val API_KEY = "sb_publishable_FO37XDPRuW4p-l5nDjQPUw_NfT9n2G3"
+private const val GOOGLE_WEB_CLIENT_ID = "YOUR_WEB_CLIENT_ID.apps.googleusercontent.com"
 private val JSON = "application/json; charset=utf-8".toMediaType()
 
 data class Person(val id:String, val username:String, val displayName:String)
@@ -696,7 +697,7 @@ fun OrelApp() {
                     Button(enabled=!busy && username.trim().length>=3 && password.length>=8,onClick={launch { withContext(Dispatchers.IO) { if(register) api.register(username.trim().lowercase(),password,display.ifBlank{username}) else api.login(username.trim().lowercase(),password) }; logged=true }},modifier=Modifier.fillMaxWidth()) { Text(if(register) "Зарегистрироваться" else "Войти") }
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(enabled=!busy,onClick={ launch {
-                        val webClientId=context.getString(R.string.google_web_client_id)
+                        val webClientId=GOOGLE_WEB_CLIENT_ID
                         if(webClientId.isBlank() || webClientId.startsWith("YOUR_")) throw IOException("Сначала нужно добавить Web Client ID Google в настройки проекта")
                         val rawBytes=ByteArray(32).also { SecureRandom().nextBytes(it) }
                         val rawNonce=Base64.encodeToString(rawBytes,Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
