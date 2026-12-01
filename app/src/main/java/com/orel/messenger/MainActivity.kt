@@ -561,7 +561,7 @@ fun OrelApp() {
             val iceServers=withContext(Dispatchers.IO) { api.turnIceServers() }
             val joinedChat=chats.firstOrNull{it.id==chatId} ?: withContext(Dispatchers.IO) { api.chats().firstOrNull{it.id==chatId} }
             if(joinedChat!=null) active=joinedChat
-            withContext(Dispatchers.IO) { api.joinCall(signal.callId); api.setCallStatus(signal.callId,"accepted") }
+            withContext(Dispatchers.IO) { api.joinCall(signal.callId) }
             groupIceServers=iceServers
             currentCallId=signal.callId; currentPeerId=null; callVideo=false; groupCall=true
             groupChatId=chatId; groupHostId=signal.senderId; callStatus="Подключаемся к комнате…"
