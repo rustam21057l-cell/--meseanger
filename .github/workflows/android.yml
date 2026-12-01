@@ -11,6 +11,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      OREL_SIGNING_ENABLED: ${{ secrets.OREL_KEYSTORE_BASE64 != '' }}
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -35,7 +37,7 @@ jobs:
           gradle-version: '8.9'
 
       - name: Prepare persistent signing key
-        if: ${{ secrets.OREL_KEYSTORE_BASE64 != '' }}
+        if: env.OREL_SIGNING_ENABLED == 'true'
         env:
           OREL_KEYSTORE_BASE64: ${{ secrets.OREL_KEYSTORE_BASE64 }}
         run: |
@@ -44,7 +46,7 @@ jobs:
 
       - name: Build APK
         env:
-          OREL_KEYSTORE_FILE: ${{ secrets.OREL_KEYSTORE_BASE64 != '' && 'orel-release.jks' || '' }}
+          OREL_KEYSTORE_FILE: ${{ env.OREL_SIGNING_ENABLED == 'true' && 'orel-release.jks' || '' }}
           OREL_KEYSTORE_PASSWORD: ${{ secrets.OREL_KEYSTORE_PASSWORD }}
           OREL_KEY_ALIAS: ${{ secrets.OREL_KEY_ALIAS }}
           OREL_KEY_PASSWORD: ${{ secrets.OREL_KEY_PASSWORD }}
@@ -58,10 +60,14 @@ jobs:
           if-no-files-found: error
 
       - name: Publish APK release
-        if: ${{ secrets.OREL_KEYSTORE_BASE64 != '' }}
+        if: env.OREL_SIGNING_ENABLED == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v0.3.2
           name: ОРЁЛ 0.3.2
           generate_release_notes: true
           files: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Remove signing key from runner
+        if: always()
+        run: rm -f app/orel-release.jks
