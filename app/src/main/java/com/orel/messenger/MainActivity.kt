@@ -1,6 +1,7 @@
 package com.orel.messenger
 
 import android.os.Bundle
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.content.Intent
 import android.provider.OpenableColumns
@@ -38,6 +39,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.runtime.DisposableEffect
+import androidx.core.content.ContextCompat
+import org.webrtc.IceCandidate
+import org.webrtc.VideoTrack
+import org.webrtc.SessionDescription
 import kotlinx.coroutines.*
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
@@ -54,6 +61,7 @@ private val JSON = "application/json; charset=utf-8".toMediaType()
 data class Person(val id:String, val username:String, val displayName:String)
 data class Chat(val id:String, val title:String)
 data class Message(val id:String, val sender:String, val body:String, val time:String, val type:String="text", val attachmentPath:String?=null, val attachmentName:String?=null, val attachmentMime:String?=null, val attachmentSize:Long=0)
+data class CallSignal(val id:String,val callId:String,val senderId:String,val type:String,val payload:JSONObject)
 data class RemoteSection(val title:String, val body:String)
 data class RemoteConfig(
     val appName:String = "ОРЁЛ",
@@ -230,6 +238,24 @@ class Api(context: Context) {
         val a=JSONArray(request("/rest/v1/conversation_members?select=user_id&conversation_id=eq.$chat"))
         return (0 until a.length()).map{a.getJSONObject(it).getString("user_id")}
     }
+    fun startCall(chat:String,media:String):String {
+        val uid=userId ?: throw IOException("Нет сессии")
+        request("/rest/v1/call_sessions","POST",JSONObject().put("conversation_id",chat).put("created_by",uid).put("media_type",media).toString())
+        val rows=JSONArray(request("/rest/v1/call_sessions?select=id&conversation_id=eq.$chat&created_by=eq.$uid&order=created_at.desc&limit=1"))
+        if(rows.length()==0) throw IOException("Не удалось создать звонок")
+        return rows.getJSONObject(0).getString("id")
+    }
+    fun sendSignal(callId:String,recipient:String,type:String,payload:JSONObject) {
+        request("/rest/v1/call_signals","POST",JSONObject().put("call_id",callId).put("sender_id",userId).put("recipient_id",recipient).put("signal_type",type).put("payload",payload).toString())
+    }
+    fun pendingSignals():List<CallSignal> {
+        val uid=userId ?: return emptyList()
+        val rows=JSONArray(request("/rest/v1/call_signals?select=id,call_id,sender_id,signal_type,payload&recipient_id=eq.$uid&order=created_at.asc&limit=100"))
+        return (0 until rows.length()).map { val x=rows.getJSONObject(it); CallSignal(x.getString("id"),x.getString("call_id"),x.getString("sender_id"),x.getString("signal_type"),x.optJSONObject("payload") ?: JSONObject()) }
+    }
+    fun setCallStatus(callId:String,status:String) {
+        request("/rest/v1/call_sessions?id=eq.$callId","PATCH",JSONObject().put("status",status).put("ended_at",if(status in listOf("ended","rejected","missed")) java.time.Instant.now().toString() else JSONObject.NULL).toString())
+    }
     fun sendAttachment(chat:String,uri:Uri,context:Context,forcedType:String?=null) {
         val resolver=context.contentResolver
         val mime=resolver.getType(uri) ?: "application/octet-stream"
@@ -321,13 +347,53 @@ fun OrelApp() {
     var replyTo by remember { mutableStateOf<Message?>(null) }
     var editingMessage by remember { mutableStateOf<Message?>(null) }
     var forwardingMessage by remember { mutableStateOf<Message?>(null) }
+    var callEngine by remember { mutableStateOf<OrelRtcEngine?>(null) }
+    var currentCallId by remember { mutableStateOf<String?>(null) }
+    var currentPeerId by remember { mutableStateOf<String?>(null) }
+    var callStatus by remember { mutableStateOf("") }
+    var callVideo by remember { mutableStateOf(false) }
+    var remoteVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
+    var localVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
+    var incomingCall by remember { mutableStateOf<CallSignal?>(null) }
+    var seenSignalIds by remember { mutableStateOf(setOf<String>()) }
+    var pendingCallMode by remember { mutableStateOf<Boolean?>(null) }
     fun launch(block:suspend ()->Unit) { scope.launch { busy=true; error=""; try { block() } catch(e:Exception){ error=e.message ?: "Ошибка" } finally { busy=false } } }
+    fun makeRtc(callId:String,peerId:String,video:Boolean):OrelRtcEngine {
+        val engine=OrelRtcEngine(context,
+            onIce={ ice -> scope.launch { try { api.sendSignal(callId,peerId,"ice",JSONObject().put("mid",ice.sdpMid).put("line",ice.sdpMLineIndex).put("candidate",ice.sdp)) } catch(e:Exception) { error=e.message ?: "Ошибка ICE" } } },
+            onRemoteVideo={ track -> remoteVideoTrack=track },
+            onState={ state -> callStatus=state }
+        )
+        if(video) engine.enableVideo(context)
+        callEngine=engine; localVideoTrack=engine.localVideo
+        return engine
+    }
+    fun startCall(video:Boolean) {
+        val chat=active ?: return
+        launch {
+            val peerId=withContext(Dispatchers.IO) { api.conversationMembers(chat.id).firstOrNull{it!=api.userId} ?: throw IOException("В чате нет собеседника") }
+            val callId=withContext(Dispatchers.IO) { api.startCall(chat.id,if(video) "video" else "audio") }
+            currentCallId=callId; currentPeerId=peerId; callVideo=video; callStatus="Звоним…"
+            val engine=makeRtc(callId,peerId,video)
+            val offer=engine.createOffer()
+            withContext(Dispatchers.IO) { api.sendSignal(callId,peerId,"offer",JSONObject().put("sdp",offer).put("video",video)) }
+        }
+    }
+    fun requestCall(video:Boolean) {
+        val needed=if(video) arrayOf(android.Manifest.permission.RECORD_AUDIO,android.Manifest.permission.CAMERA) else arrayOf(android.Manifest.permission.RECORD_AUDIO)
+        if(needed.all{ContextCompat.checkSelfPermission(context,it)==PackageManager.PERMISSION_GRANTED}) startCall(video)
+        else { pendingCallMode=video; callPermissionLauncher.launch(needed) }
+    }
     val filePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val chatId=active?.id
         if(uri!=null && chatId!=null) launch {
             withContext(Dispatchers.IO) { api.sendAttachment(chatId,uri,context) }
             messages=withContext(Dispatchers.IO) { api.messages(chatId) }
         }
+    }
+    val callPermissionLauncher=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        val mode=pendingCallMode; pendingCallMode=null
+        if(mode!=null && result.values.all{it}) startCall(mode) else if(mode!=null) error="Для звонка нужны разрешения на микрофон и камеру"
     }
     val photoUri=remember { mutableStateOf<Uri?>(null) }
     val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
@@ -393,6 +459,23 @@ fun OrelApp() {
         val endpoint=context.getSharedPreferences("orel_push",Context.MODE_PRIVATE).getString("endpoint",null)
         if(!endpoint.isNullOrBlank()) withContext(Dispatchers.IO) { api.savePushEndpoint(endpoint) }
     } }
+    LaunchedEffect(logged) {
+        if(logged) while(true) {
+            try {
+                val signals=withContext(Dispatchers.IO){api.pendingSignals()}
+                for(signal in signals.filter{it.id !in seenSignalIds}) {
+                    seenSignalIds=seenSignalIds+signal.id
+                    if(signal.type=="offer" && currentCallId==null) incomingCall=signal
+                    else if(signal.callId==currentCallId) when(signal.type) {
+                        "answer" -> callEngine?.setRemote(SessionDescription.Type.ANSWER,signal.payload.optString("sdp"))
+                        "ice" -> callEngine?.addRemoteIce(signal.payload.optString("mid").takeIf{it!="null"},signal.payload.optInt("line"),signal.payload.optString("candidate"))
+                        "hangup","busy" -> { callEngine?.close(); callEngine=null; currentCallId=null; currentPeerId=null; callStatus="Звонок завершён"; remoteVideoTrack=null; localVideoTrack=null }
+                    }
+                }
+            } catch (_:Exception) {}
+            delay(1500)
+        }
+    }
     LaunchedEffect(active?.id) {
         val id=active?.id ?: return@LaunchedEffect
         while(true) {
@@ -409,6 +492,25 @@ fun OrelApp() {
         background=remote.color(remote.backgroundColor,0xFF101820.toInt()),
         surface=remote.color(remote.surfaceColor,0xFF17232D.toInt())
     )) {
+        if(incomingCall!=null) AlertDialog(
+            onDismissRequest={}, title={Text("Входящий звонок")},
+            text={Text(if(incomingCall!!.payload.optBoolean("video")) "Видеозвонок" else "Голосовой звонок")},
+            confirmButton={TextButton(onClick={
+                val signal=incomingCall!!; incomingCall=null
+                launch {
+                    val video=signal.payload.optBoolean("video")
+                    val engine=makeRtc(signal.callId,signal.senderId,video)
+                    currentCallId=signal.callId; currentPeerId=signal.senderId; callVideo=video; callStatus="Подключаемся…"
+                    engine.setRemote(SessionDescription.Type.OFFER,signal.payload.optString("sdp"))
+                    val answer=engine.createAnswer()
+                    withContext(Dispatchers.IO) { api.sendSignal(signal.callId,signal.senderId,"answer",JSONObject().put("sdp",answer)); api.setCallStatus(signal.callId,"accepted") }
+                }
+            }) { Text("Принять") }},
+            dismissButton={TextButton(onClick={
+                val signal=incomingCall!!; incomingCall=null
+                launch { withContext(Dispatchers.IO) { api.sendSignal(signal.callId,signal.senderId,"hangup",JSONObject()); api.setCallStatus(signal.callId,"rejected") } }
+            }) { Text("Отклонить") }}
+        )
         if(forwardingMessage!=null) AlertDialog(
             onDismissRequest={forwardingMessage=null},
             title={Text("Переслать сообщение")},
@@ -489,6 +591,22 @@ fun OrelApp() {
                     }
                     TextButton(onClick={launch { withContext(Dispatchers.IO) { api.signOut() }; logged=false; chats=emptyList(); people=emptyList(); active=null }}) { Text("Выйти") }
                 } else {
+                    if(currentCallId!=null) Card(Modifier.fillMaxWidth().padding(bottom=8.dp)) {
+                        Column(Modifier.padding(10.dp)) {
+                            Text(if(callVideo) "Видеозвонок: $callStatus" else "Голосовой звонок: $callStatus")
+                            if(callVideo) {
+                                if(remoteVideoTrack!=null) OrelVideoSurface(remoteVideoTrack,callEngine,Modifier.fillMaxWidth().height(180.dp))
+                                if(localVideoTrack!=null) OrelVideoSurface(localVideoTrack,callEngine,Modifier.fillMaxWidth().height(100.dp))
+                            }
+                            TextButton(onClick={
+                                val id=currentCallId; val peer=currentPeerId
+                                launch {
+                                    if(id!=null && peer!=null) withContext(Dispatchers.IO) { api.sendSignal(id,peer,"hangup",JSONObject()); api.setCallStatus(id,"ended") }
+                                    callEngine?.close(); callEngine=null; currentCallId=null; currentPeerId=null; remoteVideoTrack=null; localVideoTrack=null; callStatus="Звонок завершён"
+                                }
+                            }) { Text("Завершить звонок") }
+                        }
+                    }
                     LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                         items(messages) { m ->
                             Row(Modifier.fillMaxWidth(),horizontalArrangement=if(m.sender==api.userId) Arrangement.End else Arrangement.Start) {
@@ -517,6 +635,10 @@ fun OrelApp() {
                                 }
                             }
                         }
+                    }
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(enabled=currentCallId==null && !busy,onClick={requestCall(false)}) { Text("☎ Звонок") }
+                        OutlinedButton(enabled=currentCallId==null && !busy,onClick={requestCall(true)}) { Text("Видеозвонок") }
                     }
                     if(replyTo!=null) Row(verticalAlignment=Alignment.CenterVertically) {
                         Text("Ответ: "+replyTo!!.body.take(45),modifier=Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
