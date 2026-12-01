@@ -295,6 +295,7 @@ fun OrelApp() {
     var busy by remember { mutableStateOf(false) }; var error by remember { mutableStateOf("") }
     var people by remember { mutableStateOf(listOf<Person>()) }; var chats by remember { mutableStateOf(listOf<Chat>()) }
     var active by remember { mutableStateOf<Chat?>(null) }; var messages by remember { mutableStateOf(listOf<Message>()) }
+    fun launch(block:suspend ()->Unit) { scope.launch { busy=true; error=""; try { block() } catch(e:Exception){ error=e.message ?: "Ошибка" } finally { busy=false } } }
     val filePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val chatId=active?.id
         if(uri!=null && chatId!=null) launch {
@@ -302,7 +303,6 @@ fun OrelApp() {
             messages=withContext(Dispatchers.IO) { api.messages(chatId) }
         }
     }
-    fun launch(block:suspend ()->Unit) { scope.launch { busy=true; error=""; try { block() } catch(e:Exception){ error=e.message ?: "Ошибка" } finally { busy=false } } }
     LaunchedEffect(Unit) {
         launch {
             remote = withContext(Dispatchers.IO) { api.loadRemoteConfig() }
