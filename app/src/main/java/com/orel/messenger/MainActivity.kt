@@ -179,6 +179,12 @@ class Api(context: Context) {
         return (0 until a.length()).map { val x=a.getJSONObject(it); Person(x.getString("id"),x.getString("username"),x.optString("display_name")) }.filter { it.id != userId }
     }
     fun openChat(other:String):String = request("/rest/v1/rpc/create_direct_conversation","POST",JSONObject().put("p_other_user_id",other).toString()).let { it.trim().removeSurrounding("\"") }
+    fun createGroup(title:String,memberIds:Set<String>):String {
+        val ids=JSONArray().apply { memberIds.forEach { put(it) } }
+        val rows=JSONArray(request("/rest/v1/rpc/create_group_conversation","POST",JSONObject().put("p_title",title).put("p_member_ids",ids).toString()))
+        if(rows.length()==0) throw IOException("Не удалось создать группу")
+        return rows.getJSONObject(0).getString("conversation_id")
+    }
     fun chats():List<Chat> {
         val uid=userId ?: return emptyList()
         val m=JSONArray(request("/rest/v1/conversation_members?select=conversation_id&user_id=eq.$uid"))
@@ -280,6 +286,8 @@ fun OrelApp() {
     val scope= rememberCoroutineScope()
     var username by remember { mutableStateOf("") }; var password by remember { mutableStateOf("") }; var display by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }; var draft by remember { mutableStateOf("") }
+    var groupTitle by remember { mutableStateOf("Новая группа") }
+    var selectedPeople by remember { mutableStateOf(setOf<String>()) }
     var logged by remember { mutableStateOf(false) }; var register by remember { mutableStateOf(false) }
     var sessionChecked by remember { mutableStateOf(false) }
     var remote by remember { mutableStateOf(RemoteConfig()) }
@@ -353,7 +361,29 @@ fun OrelApp() {
                     }
                     if(people.isNotEmpty()) {
                         Text("Пользователи",style=MaterialTheme.typography.titleMedium)
-                        people.forEach { p -> ListItem(headlineContent={Text(p.displayName.ifBlank{p.username})}, supportingContent={Text("@${p.username}")}, modifier=Modifier.clickable { launch { val id=withContext(Dispatchers.IO) { api.openChat(p.id) }; chats=withContext(Dispatchers.IO) { api.chats() }; active=chats.firstOrNull{it.id==id} ?: Chat(id,"Чат с @${p.username}") } }) }
+                        people.forEach { p ->
+                            ListItem(
+                                headlineContent={Text(p.displayName.ifBlank{p.username})},
+                                supportingContent={Text("@${p.username}")},
+                                trailingContent={Checkbox(checked=p.id in selectedPeople,onCheckedChange={checked ->
+                                    selectedPeople=if(checked) selectedPeople+p.id else selectedPeople-p.id
+                                })},
+                                modifier=Modifier.clickable { launch { val id=withContext(Dispatchers.IO) { api.openChat(p.id) }; chats=withContext(Dispatchers.IO) { api.chats() }; active=chats.firstOrNull{it.id==id} ?: Chat(id,"Чат с @${p.username}") } }
+                            )
+                        }
+                        if(selectedPeople.isNotEmpty()) {
+                            OutlinedTextField(groupTitle,{groupTitle=it},label={Text("Название группы")},modifier=Modifier.fillMaxWidth())
+                            Button(enabled=!busy && groupTitle.trim().length>=2,onClick={
+                                val title=groupTitle.trim()
+                                val ids=selectedPeople.toSet()
+                                launch {
+                                    val id=withContext(Dispatchers.IO) { api.createGroup(title,ids) }
+                                    chats=withContext(Dispatchers.IO) { api.chats() }
+                                    selectedPeople=emptySet()
+                                    active=chats.firstOrNull{it.id==id} ?: Chat(id,title)
+                                }
+                            },modifier=Modifier.fillMaxWidth()) { Text("Создать группу (${selectedPeople.size})") }
+                        }
                     }
                     if(remote.remoteSections) remote.sections.forEach { section ->
                         Card(Modifier.fillMaxWidth().padding(top=8.dp)) {
