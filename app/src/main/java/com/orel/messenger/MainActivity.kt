@@ -306,7 +306,11 @@ class Api(context: Context) {
         return "$BASE/storage/v1/object/public/orel-avatars/$path"
     }
     fun savePushEndpoint(endpoint:String) {
-        request("/rest/v1/push_subscriptions","POST",JSONObject().put("user_id",userId).put("endpoint",endpoint).put("instance","android").toString())
+        val uid=userId ?: throw IOException("Нет сессии")
+        val encoded=java.net.URLEncoder.encode(endpoint,"UTF-8")
+        val existing=JSONArray(request("/rest/v1/push_subscriptions?select=id&user_id=eq.$uid&endpoint=eq.$encoded"))
+        if(existing.length()==0) request("/rest/v1/push_subscriptions","POST",JSONObject().put("user_id",uid).put("endpoint",endpoint).put("instance","android").toString())
+        else request("/rest/v1/push_subscriptions?user_id=eq.$uid&endpoint=eq.$encoded","PATCH",JSONObject().put("updated_at",java.time.Instant.now().toString()).toString())
     }
     fun conversationMembers(chat:String):List<String> {
         val a=JSONArray(request("/rest/v1/conversation_members?select=user_id&conversation_id=eq.$chat"))
