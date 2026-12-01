@@ -250,9 +250,10 @@ class Api(context: Context) {
     }
     fun pendingSignals():List<CallSignal> {
         val uid=userId ?: return emptyList()
-        val rows=JSONArray(request("/rest/v1/call_signals?select=id,call_id,sender_id,signal_type,payload&recipient_id=eq.$uid&order=created_at.asc&limit=100"))
+        val rows=JSONArray(request("/rest/v1/call_signals?select=id,call_id,sender_id,signal_type,payload&recipient_id=eq.$uid&delivered_at=is.null&order=created_at.asc&limit=100"))
         return (0 until rows.length()).map { val x=rows.getJSONObject(it); CallSignal(x.getString("id"),x.getString("call_id"),x.getString("sender_id"),x.getString("signal_type"),x.optJSONObject("payload") ?: JSONObject()) }
     }
+    fun markSignalDelivered(signalId:String) { request("/rest/v1/call_signals?id=eq.$signalId","PATCH",JSONObject().put("delivered_at",java.time.Instant.now().toString()).toString()) }
     fun setCallStatus(callId:String,status:String) {
         request("/rest/v1/call_sessions?id=eq.$callId","PATCH",JSONObject().put("status",status).put("ended_at",if(status in listOf("ended","rejected","missed")) java.time.Instant.now().toString() else JSONObject.NULL).toString())
     }
@@ -485,6 +486,7 @@ fun OrelApp() {
                         "ice" -> callEngine?.addRemoteIce(signal.payload.optString("mid").takeIf{it!="null"},signal.payload.optInt("line"),signal.payload.optString("candidate"))
                         "hangup","busy" -> { callEngine?.close(); callEngine=null; currentCallId=null; currentPeerId=null; callStatus="Звонок завершён"; remoteVideoTrack=null; localVideoTrack=null }
                     }
+                    withContext(Dispatchers.IO) { api.markSignalDelivered(signal.id) }
                 }
             } catch (_:Exception) {}
             delay(1500)
