@@ -36,6 +36,24 @@ private val JSON = "application/json; charset=utf-8".toMediaType()
 data class Person(val id:String, val username:String, val displayName:String)
 data class Chat(val id:String, val title:String)
 data class Message(val id:String, val sender:String, val body:String, val time:String)
+data class RemoteSection(val title:String, val body:String)
+data class RemoteConfig(
+    val appName:String = "ОРЁЛ",
+    val announcement:String = "",
+    val primaryColor:String = "#69B7FF",
+    val backgroundColor:String = "#101820",
+    val surfaceColor:String = "#17232D",
+    val loginTitle:String = "Войти",
+    val registerTitle:String = "Создать аккаунт",
+    val userSearch:Boolean = true,
+    val privateChats:Boolean = true,
+    val remoteSections:Boolean = true,
+    val sections:List<RemoteSection> = emptyList()
+) {
+    fun color(value:String, fallback:Long): androidx.compose.ui.graphics.Color =
+        try { androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(value)) }
+        catch (_:Exception) { androidx.compose.ui.graphics.Color(fallback) }
+}
 
 class Api(context: Context) {
     private val client = OkHttpClient.Builder()
@@ -90,6 +108,46 @@ class Api(context: Context) {
             return s
         }
     }
+    private val configPrefs = context.getSharedPreferences("orel_remote_config", Context.MODE_PRIVATE)
+    private fun parseRemoteConfig(raw:String):RemoteConfig {
+        val root = JSONObject(raw)
+        val features = root.optJSONObject("features") ?: JSONObject()
+        val arr = root.optJSONArray("sections") ?: JSONArray()
+        val sections = (0 until arr.length()).mapNotNull { i ->
+            val item = arr.optJSONObject(i) ?: return@mapNotNull null
+            val title = item.optString("title").trim()
+            val body = item.optString("body").trim()
+            if (title.isBlank() && body.isBlank()) null else RemoteSection(title, body)
+        }.take(20)
+        return RemoteConfig(
+            appName=root.optString("app_name","ОРЁЛ"),
+            announcement=root.optString("announcement",""),
+            primaryColor=root.optString("primary_color","#69B7FF"),
+            backgroundColor=root.optString("background_color","#101820"),
+            surfaceColor=root.optString("surface_color","#17232D"),
+            loginTitle=root.optString("login_title","Войти"),
+            registerTitle=root.optString("register_title","Создать аккаунт"),
+            userSearch=features.optBoolean("user_search",true),
+            privateChats=features.optBoolean("private_chats",true),
+            remoteSections=features.optBoolean("remote_sections",true),
+            sections=sections
+        )
+    }
+    fun loadRemoteConfig():RemoteConfig {
+        val cached = configPrefs.getString("json", null)
+        return try {
+            val response = request("/rest/v1/app_config?select=version,config&key=eq.main&limit=1", "GET", null, false)
+            val rows = JSONArray(response)
+            if (rows.length() == 0) throw IOException("Удалённые настройки пока не опубликованы")
+            val row = rows.getJSONObject(0)
+            val raw = row.getJSONObject("config").toString()
+            configPrefs.edit().putString("json", raw).putLong("version", row.optLong("version",1)).apply()
+            parseRemoteConfig(raw)
+        } catch (e:Exception) {
+            if (cached != null) parseRemoteConfig(cached) else throw e
+        }
+    }
+
     fun register(username:String,password:String,display:String) {
         request("/functions/v1/orel-register","POST", JSONObject().put("username",username).put("password",password).put("display_name",display).toString(),false)
         login(username,password)
@@ -137,25 +195,45 @@ fun OrelApp() {
     var query by remember { mutableStateOf("") }; var draft by remember { mutableStateOf("") }
     var logged by remember { mutableStateOf(false) }; var register by remember { mutableStateOf(false) }
     var sessionChecked by remember { mutableStateOf(false) }
+    var remote by remember { mutableStateOf(RemoteConfig()) }
+    var remoteLoaded by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }; var error by remember { mutableStateOf("") }
     var people by remember { mutableStateOf(listOf<Person>()) }; var chats by remember { mutableStateOf(listOf<Chat>()) }
     var active by remember { mutableStateOf<Chat?>(null) }; var messages by remember { mutableStateOf(listOf<Message>()) }
     fun launch(block:suspend ()->Unit) { scope.launch { busy=true; error=""; try { block() } catch(e:Exception){ error=e.message ?: "Ошибка" } finally { busy=false } } }
     LaunchedEffect(Unit) {
+        launch {
+            remote = withContext(Dispatchers.IO) { api.loadRemoteConfig() }
+            remoteLoaded = true
+        }
         launch { logged = withContext(Dispatchers.IO) { api.restoreSession() }; sessionChecked = true }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000)
+            try {
+                val fresh = withContext(Dispatchers.IO) { api.loadRemoteConfig() }
+                remote = fresh
+                remoteLoaded = true
+            } catch (_:Exception) { /* keep cached config */ }
+        }
     }
     LaunchedEffect(logged) { if(logged) launch { chats=withContext(Dispatchers.IO) { api.chats() } } }
     LaunchedEffect(active?.id) {
         val id=active?.id ?: return@LaunchedEffect
         while(true) { try { messages=withContext(Dispatchers.IO){api.messages(id)} } catch(e:Exception){ error=e.message ?: "Ошибка" }; delay(3000) }
     }
-    MaterialTheme(colorScheme=darkColorScheme(primary=androidx.compose.ui.graphics.Color(0xFF69B7FF), background=androidx.compose.ui.graphics.Color(0xFF101820), surface=androidx.compose.ui.graphics.Color(0xFF17232D))) {
-        Scaffold(topBar={ TopAppBar(title={ Text(if(active!=null) active!!.title else "ОРЁЛ", color=MaterialTheme.colorScheme.onSurface) }, navigationIcon={ if(active!=null) IconButton(onClick={active=null}) { Icon(Icons.Default.ArrowBack,"Назад") } }) }) { pad ->
+    MaterialTheme(colorScheme=darkColorScheme(
+        primary=remote.color(remote.primaryColor,0xFF69B7FF),
+        background=remote.color(remote.backgroundColor,0xFF101820),
+        surface=remote.color(remote.surfaceColor,0xFF17232D)
+    )) {
+        Scaffold(topBar={ TopAppBar(title={ Text(if(active!=null) active!!.title else remote.appName, color=MaterialTheme.colorScheme.onSurface) }, navigationIcon={ if(active!=null) IconButton(onClick={active=null}) { Icon(Icons.Default.ArrowBack,"Назад") } }) }) { pad ->
             Column(Modifier.fillMaxSize().padding(pad).padding(16.dp)) {
                 if(!sessionChecked) {
                     Box(Modifier.fillMaxSize(), contentAlignment=Alignment.Center) { CircularProgressIndicator() }
                 } else if(!logged) {
-                    Text(if(register) "Создать аккаунт" else "Войти", style=MaterialTheme.typography.headlineMedium)
+                    Text(if(register) remote.registerTitle else remote.loginTitle, style=MaterialTheme.typography.headlineMedium)
                     Spacer(Modifier.height(16.dp))
                     if(register) OutlinedTextField(display,{display=it},label={Text("Имя")},modifier=Modifier.fillMaxWidth())
                     OutlinedTextField(username,{username=it},label={Text("Логин")},modifier=Modifier.fillMaxWidth())
@@ -165,13 +243,32 @@ fun OrelApp() {
                     TextButton(onClick={register=!register}) { Text(if(register) "Уже есть аккаунт? Войти" else "Создать аккаунт") }
                     Text("Вход по логину и паролю. Номер телефона не нужен.",style=MaterialTheme.typography.bodySmall)
                 } else if(active==null) {
-                    OutlinedTextField(query,{query=it},label={Text("Найти пользователя по логину")},modifier=Modifier.fillMaxWidth(),trailingIcon={ TextButton(onClick={launch { people=withContext(Dispatchers.IO) { api.search(query) } }}) { Text("Найти") } })
+                    if(remote.announcement.isNotBlank()) {
+                        Surface(color=MaterialTheme.colorScheme.primaryContainer, shape=MaterialTheme.shapes.medium, modifier=Modifier.fillMaxWidth().padding(bottom=10.dp)) {
+                            Text(remote.announcement, modifier=Modifier.padding(12.dp), color=MaterialTheme.colorScheme.onPrimaryContainer)
+                        }
+                    }
+                    if(remote.userSearch && remote.privateChats) {
+                        OutlinedTextField(query,{query=it},label={Text("Найти пользователя по логину")},modifier=Modifier.fillMaxWidth(),trailingIcon={ TextButton(onClick={launch { people=withContext(Dispatchers.IO) { api.search(query) } }}) { Text("Найти") } })
+                    }
                     if(people.isNotEmpty()) {
                         Text("Пользователи",style=MaterialTheme.typography.titleMedium)
                         people.forEach { p -> ListItem(headlineContent={Text(p.displayName.ifBlank{p.username})}, supportingContent={Text("@${p.username}")}, modifier=Modifier.clickable { launch { val id=withContext(Dispatchers.IO) { api.openChat(p.id) }; chats=withContext(Dispatchers.IO) { api.chats() }; active=chats.firstOrNull{it.id==id} ?: Chat(id,"Чат с @${p.username}") } }) }
                     }
-                    Spacer(Modifier.height(8.dp)); Text("Мои чаты",style=MaterialTheme.typography.titleMedium)
-                    LazyColumn { items(chats) { c -> ListItem(headlineContent={Text(c.title)},modifier=Modifier.clickable { active=c }) } }
+                    if(remote.remoteSections) remote.sections.forEach { section ->
+                        Card(Modifier.fillMaxWidth().padding(top=8.dp)) {
+                            Column(Modifier.padding(14.dp)) {
+                                if(section.title.isNotBlank()) Text(section.title, style=MaterialTheme.typography.titleMedium)
+                                if(section.body.isNotBlank()) Text(section.body, modifier=Modifier.padding(top=4.dp))
+                            }
+                        }
+                    }
+                    if(remote.privateChats) {
+                        Spacer(Modifier.height(8.dp)); Text("Мои чаты",style=MaterialTheme.typography.titleMedium)
+                        LazyColumn { items(chats) { c -> ListItem(headlineContent={Text(c.title)},modifier=Modifier.clickable { active=c }) } }
+                    } else {
+                        Text("Личные чаты временно отключены", modifier=Modifier.padding(top=12.dp))
+                    }
                     TextButton(onClick={launch { withContext(Dispatchers.IO) { api.signOut() }; logged=false; chats=emptyList(); people=emptyList(); active=null }}) { Text("Выйти") }
                 } else {
                     LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
