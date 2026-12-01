@@ -6,6 +6,31 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+private object OrelRtcShared {
+    @Volatile private var ready=false
+    lateinit var egl: EglBase
+        private set
+    lateinit var factory: PeerConnectionFactory
+        private set
+    lateinit var audioTrack: AudioTrack
+        private set
+
+    @Synchronized fun initialize(context: Context) {
+        if(ready) return
+        PeerConnectionFactory.initialize(
+            PeerConnectionFactory.InitializationOptions.builder(context.applicationContext).createInitializationOptions()
+        )
+        egl=EglBase.create()
+        factory=PeerConnectionFactory.builder()
+            .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext,true,true))
+            .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
+            .createPeerConnectionFactory()
+        val audioSource=factory.createAudioSource(MediaConstraints())
+        audioTrack=factory.createAudioTrack("orel-audio",audioSource)
+        ready=true
+    }
+}
+
 /**
  * Peer-to-peer media engine. Signaling and TURN credentials are supplied by the app backend.
  */
@@ -16,7 +41,7 @@ class OrelRtcEngine(
     private val onState: (String) -> Unit,
     extraIceServers: List<PeerConnection.IceServer> = emptyList()
 ) {
-    private val egl = EglBase.create()
+    private val egl: EglBase
     private val factory: PeerConnectionFactory
     private val peer: PeerConnection
     private val audioTrack: AudioTrack
@@ -31,13 +56,10 @@ class OrelRtcEngine(
     val localVideo: VideoTrack? get() = videoTrack
 
     init {
-        PeerConnectionFactory.initialize(
-            PeerConnectionFactory.InitializationOptions.builder(context.applicationContext).createInitializationOptions()
-        )
-        factory = PeerConnectionFactory.builder()
-            .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
-            .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
-            .createPeerConnectionFactory()
+        OrelRtcShared.initialize(context)
+        egl=OrelRtcShared.egl
+        factory=OrelRtcShared.factory
+        audioTrack=OrelRtcShared.audioTrack
 
         val ice = listOf(
             PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
@@ -69,8 +91,6 @@ class OrelRtcEngine(
             }
         }) ?: error("Не удалось создать WebRTC соединение")
 
-        val audioSource = factory.createAudioSource(MediaConstraints())
-        audioTrack = factory.createAudioTrack("orel-audio", audioSource)
         peer.addTrack(audioTrack, listOf("orel-stream"))
     }
 
@@ -156,10 +176,7 @@ class OrelRtcEngine(
         videoTrack?.dispose()
         videoSource?.dispose()
         textureHelper?.dispose()
-        audioTrack.dispose()
         peer.close()
         peer.dispose()
-        factory.dispose()
-        egl.release()
     }
 }
