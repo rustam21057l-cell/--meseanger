@@ -65,7 +65,7 @@ private val JSON = "application/json; charset=utf-8".toMediaType()
 
 data class Person(val id:String, val username:String, val displayName:String)
 data class Chat(val id:String, val title:String)
-data class Message(val id:String, val sender:String, val body:String, val time:String, val type:String="text", val attachmentPath:String?=null, val attachmentName:String?=null, val attachmentMime:String?=null, val attachmentSize:Long=0, val read:Boolean=false)
+data class Message(val id:String, val sender:String, val body:String, val time:String, val type:String="text", val attachmentPath:String?=null, val attachmentName:String?=null, val attachmentMime:String?=null, val attachmentSize:Long=0, val read:Boolean=false, val reactions:String="")
 data class CallSignal(val id:String,val callId:String,val senderId:String,val type:String,val payload:JSONObject)
 data class RemoteSection(val title:String, val body:String)
 data class RemoteConfig(
@@ -232,8 +232,22 @@ class Api(context: Context) {
         request("/rest/v1/messages?id=eq.$messageId","PATCH",JSONObject().put("body",body).put("edited_at",java.time.Instant.now().toString()).toString())
     }
     fun deleteMessage(messageId:String) { request("/rest/v1/messages?id=eq.$messageId","DELETE") }
-    fun addReaction(messageId:String,emoji:String) {
-        request("/rest/v1/message_reactions","POST",JSONObject().put("message_id",messageId).put("user_id",userId).put("emoji",emoji).toString())
+    fun toggleReaction(messageId:String,emoji:String) {
+        val em=java.net.URLEncoder.encode(emoji,"UTF-8")
+        val rows=JSONArray(request("/rest/v1/message_reactions?select=id&message_id=eq.$messageId&user_id=eq.$userId&emoji=eq.$em"))
+        if(rows.length()>0) request("/rest/v1/message_reactions?message_id=eq.$messageId&user_id=eq.$userId&emoji=eq.$em","DELETE")
+        else request("/rest/v1/message_reactions","POST",JSONObject().put("message_id",messageId).put("user_id",userId).put("emoji",emoji).toString())
+    }
+    fun reactionSummaries(ids:List<String>):Map<String,String> {
+        if(ids.isEmpty()) return emptyMap()
+        val filter=ids.joinToString(",","(",")")
+        val rows=JSONArray(request("/rest/v1/message_reactions?select=message_id,emoji&message_id=in.$filter"))
+        val counts=mutableMapOf<String,MutableMap<String,Int>>()
+        for(i in 0 until rows.length()) {
+            val row=rows.getJSONObject(i); val id=row.getString("message_id"); val emoji=row.getString("emoji")
+            val map=counts.getOrPut(id){mutableMapOf()}; map[emoji]=(map[emoji]?:0)+1
+        }
+        return counts.mapValues{(_,map)->map.entries.joinToString(" "){it.key+" "+it.value}}
     }
     fun markRead(messageId:String) {
         try { request("/rest/v1/message_reads","POST",JSONObject().put("message_id",messageId).put("user_id",userId).toString()) } catch (_:Exception) {}
@@ -585,7 +599,8 @@ fun OrelApp() {
             try {
                 val fresh=withContext(Dispatchers.IO){api.messages(id)}
                 val read=withContext(Dispatchers.IO){api.readByOthers(fresh.filter{it.sender==api.userId}.map{it.id})}
-                messages=fresh.map{it.copy(read=it.id in read)}
+                val reactions=withContext(Dispatchers.IO){api.reactionSummaries(fresh.map{it.id})}
+                messages=fresh.map{it.copy(read=it.id in read,reactions=reactions[it.id]?:"")}
                 withContext(Dispatchers.IO) { fresh.filter{it.sender!=api.userId}.forEach{api.markRead(it.id)} }
             } catch(e:Exception){ error=e.message ?: "Ошибка" }
             delay(3000)
@@ -762,7 +777,8 @@ fun OrelApp() {
                                             if(m.sender==api.userId) Text(if(m.read) "✓✓" else "✓",style=MaterialTheme.typography.labelSmall)
                                             TextButton(onClick={replyTo=m; editingMessage=null; draft=""}) { Text("Ответить") }
                                             TextButton(onClick={forwardingMessage=m}) { Text("Переслать") }
-                                            TextButton(onClick={launch { withContext(Dispatchers.IO) { api.addReaction(m.id,"❤️") }; messages=withContext(Dispatchers.IO){api.messages(active!!.id)} }}) { Text("❤️") }
+                                            TextButton(onClick={launch { withContext(Dispatchers.IO) { api.toggleReaction(m.id,"❤️") }; messages=withContext(Dispatchers.IO){api.messages(active!!.id)} }}) { Text("❤️") }
+                                            if(m.reactions.isNotBlank()) Text(m.reactions,style=MaterialTheme.typography.labelSmall)
                                             if(m.sender==api.userId && m.attachmentPath==null) {
                                                 TextButton(onClick={editingMessage=m; draft=m.body}) { Text("Изменить") }
                                                 TextButton(onClick={launch { withContext(Dispatchers.IO){api.deleteMessage(m.id)}; messages=withContext(Dispatchers.IO){api.messages(active!!.id)} }}) { Text("Удалить") }
