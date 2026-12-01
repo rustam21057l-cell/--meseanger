@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1118"><meta name="description" content="ОРЁЛ — мессенджер">
+<title>ОРЁЛ — мессенджер</title><link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<div class="ambient ambient-a"></div><div class="ambient ambient-b"></div>
+<main id="app" class="app-shell">
+<section id="auth" class="auth-screen">
+  <div class="brand-mark">О<span>Р</span></div>
+  <div class="eyebrow">СВОЯ СВЯЗЬ. СВОИ ЛЮДИ.</div>
+  <h1>ОРЁЛ</h1><p class="auth-copy">Общайся без лишнего шума</p>
+  <div class="auth-card">
+    <div id="auth-intro"><h2>Рады видеть</h2><p>Войди или создай аккаунт, чтобы начать общение.</p></div>
+    <div id="auth-fields" class="hidden">
+      <label>Имя пользователя<input id="username" autocomplete="username" placeholder="@username" maxlength="24"></label>
+      <label id="display-wrap" class="hidden">Как тебя называть<input id="display" autocomplete="nickname" placeholder="Твоё имя" maxlength="40"></label>
+      <label>Пароль<input id="password" type="password" autocomplete="current-password" placeholder="Не менее 6 символов"></label>
+    </div>
+    <div id="auth-actions" class="auth-actions">
+      <button class="button primary" id="register-open">Создать аккаунт</button>
+      <button class="button secondary" id="login-open">Войти</button>
+    </div>
+    <div id="auth-submit" class="hidden auth-actions">
+      <button class="button primary" id="submit-auth">Продолжить</button>
+      <button class="button secondary" id="back-auth">Назад</button>
+    </div>
+    <p id="auth-error" class="error" role="alert"></p>
+  </div>
+  <div class="auth-foot">ОРЁЛ · МЕССЕНДЖЕР</div>
+</section>
+<section id="messenger" class="messenger hidden">
+  <aside class="sidebar">
+    <header class="side-header"><div class="brand-inline"><span class="brand-mini">О</span><div><b>ОРЁЛ</b><small>мессенджер</small></div></div><button id="profile-button" class="icon-button" aria-label="Профиль">⋯</button></header>
+    <div class="search-wrap"><span>⌕</span><input id="search" placeholder="Поиск по @username" autocomplete="off"></div>
+    <div id="search-results" class="search-results hidden"></div>
+    <div class="list-heading"><span>СООБЩЕНИЯ</span><button id="new-chat" class="text-button">＋ Новый чат</button></div>
+    <div id="chat-list" class="chat-list"><div class="loading">Загружаем чаты…</div></div>
+    <footer class="side-footer"><div class="online-dot"></div><span id="side-user">Вы в сети</span><button id="logout" class="text-button">Выйти</button></footer>
+  </aside>
+  <section class="conversation">
+    <div id="empty-state" class="empty-state"><div class="empty-orbit"><span>О</span></div><h2>Твоя связь начинается здесь</h2><p>Выбери чат слева или найди человека по имени пользователя.</p></div>
+    <div id="chat-view" class="chat-view hidden">
+      <header class="chat-header"><div id="chat-avatar" class="avatar">О</div><div class="chat-heading"><b id="chat-title">Чат</b><small id="chat-subtitle">переписка</small></div><button id="chat-refresh" class="icon-button" aria-label="Обновить">↻</button></header>
+      <div id="messages" class="messages"><div class="loading">Загружаем сообщения…</div></div>
+      <form id="composer" class="composer"><input id="message-input" maxlength="4000" placeholder="Написать сообщение…" autocomplete="off"><button class="send-button" type="submit" aria-label="Отправить">➤</button></form>
+    </div>
+  </section>
+</section>
+<div id="toast" class="toast" role="status"></div>
+</main>
+<script src="./app.js"></script>
+</body></html>
