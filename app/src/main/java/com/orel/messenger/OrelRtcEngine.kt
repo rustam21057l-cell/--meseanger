@@ -83,8 +83,9 @@ class OrelRtcEngine(
         videoSource = factory.createVideoSource(false)
         capturer!!.initialize(textureHelper, context, videoSource!!.capturerObserver)
         capturer!!.startCapture(640, 480, 24)
-        videoTrack = factory.createVideoTrack("orel-video", videoSource)
-        peer.addTrack(videoTrack, listOf("orel-stream"))
+        val track = factory.createVideoTrack("orel-video", videoSource)
+        videoTrack = track
+        peer.addTrack(track, listOf("orel-stream"))
     }
 
     fun setMicrophoneEnabled(enabled: Boolean) { audioTrack.setEnabled(enabled) }
