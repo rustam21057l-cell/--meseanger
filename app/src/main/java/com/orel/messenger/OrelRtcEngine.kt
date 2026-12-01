@@ -23,6 +23,8 @@ class OrelRtcEngine(
     private var capturer: CameraVideoCapturer? = null
     private var videoSource: VideoSource? = null
     private var textureHelper: SurfaceTextureHelper? = null
+    private var remoteDescriptionSet = false
+    private val pendingRemoteIce = mutableListOf<IceCandidate>()
 
     val eglContext: EglBase.Context get() = egl.eglBaseContext
     val localVideo: VideoTrack? get() = videoTrack
@@ -127,7 +129,12 @@ class OrelRtcEngine(
         suspendCancellableCoroutine<Unit> { continuation ->
             peer.setRemoteDescription(object : SdpObserver {
                 override fun onCreateSuccess(description: SessionDescription) {}
-                override fun onSetSuccess() { if (continuation.isActive) continuation.resume(Unit) }
+                override fun onSetSuccess() {
+                    remoteDescriptionSet = true
+                    pendingRemoteIce.forEach { peer.addIceCandidate(it) }
+                    pendingRemoteIce.clear()
+                    if (continuation.isActive) continuation.resume(Unit)
+                }
                 override fun onCreateFailure(error: String) {
                     if (continuation.isActive) continuation.resumeWithException(IllegalStateException(error))
                 }
@@ -138,7 +145,8 @@ class OrelRtcEngine(
         }
 
     fun addRemoteIce(mid: String?, line: Int, candidate: String) {
-        peer.addIceCandidate(IceCandidate(mid, line, candidate))
+        val ice = IceCandidate(mid, line, candidate)
+        if (remoteDescriptionSet) peer.addIceCandidate(ice) else pendingRemoteIce.add(ice)
     }
 
     fun close() {
