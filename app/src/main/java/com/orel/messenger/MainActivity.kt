@@ -1,6 +1,9 @@
 package com.orel.messenger
 
 import android.os.Bundle
+import android.app.DownloadManager
+import android.database.Cursor
+import android.os.Environment
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.content.Intent
@@ -57,6 +60,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import kotlinx.coroutines.delay
 import java.util.UUID
 
 private const val BASE = "https://soojqhqehcsvlqgchynp.supabase.co"
@@ -176,6 +180,35 @@ class Api(context: Context) {
             parseRemoteConfig(raw)
         } catch (e:Exception) {
             if (cached != null) parseRemoteConfig(cached) else throw e
+        }
+    }
+
+    fun checkForUpdate(currentVersion:String):Pair<String,String>? {
+        val request = Request.Builder()
+            .url("https://api.github.com/repos/rustam21057l-cell/--meseanger/releases/latest")
+            .header("Accept","application/vnd.github+json")
+            .header("User-Agent","OREL-Android")
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return null
+            val release = JSONObject(response.body?.string().orEmpty())
+            val version = release.optString("tag_name").removePrefix("v")
+            fun parts(v:String)=Regex("\\d+").findAll(v).map { it.value.toIntOrNull() ?: 0 }.toList()
+            val remote=parts(version); val local=parts(currentVersion)
+            var newer=false
+            for (i in 0 until maxOf(remote.size,local.size)) {
+                val a=remote.getOrElse(i){0}; val b=local.getOrElse(i){0}
+                if (a>b) { newer=true; break }; if (a<b) break
+            }
+            if (!newer) return null
+            val assets=release.optJSONArray("assets") ?: return null
+            for (i in 0 until assets.length()) {
+                val asset=assets.getJSONObject(i)
+                val name=asset.optString("name")
+                val url=asset.optString("browser_download_url")
+                if (name.endsWith(".apk",true) && url.startsWith("https://")) return version to url
+            }
+            return null
         }
     }
 
@@ -465,6 +498,8 @@ fun OrelApp() {
     var sessionChecked by remember { mutableStateOf(false) }
     var remote by remember { mutableStateOf(RemoteConfig()) }
     var remoteLoaded by remember { mutableStateOf(false) }
+    var updateAvailable by remember { mutableStateOf<Pair<String,String>?>(null) }
+    var downloadingUpdate by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }; var error by remember { mutableStateOf("") }
     var people by remember { mutableStateOf(listOf<Person>()) }; var chats by remember { mutableStateOf(listOf<Chat>()) }
     var active by remember { mutableStateOf<Chat?>(null) }; var messages by remember { mutableStateOf(listOf<Message>()) }
@@ -684,6 +719,14 @@ fun OrelApp() {
         return context.contentResolver.insert(if(video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values)
     }
     LaunchedEffect(Unit) {
+        updateAvailable = withContext(Dispatchers.IO) {
+            try {
+                val current = context.packageManager.getPackageInfo(context.packageName,0).versionName ?: "0.0.0"
+                api.checkForUpdate(current)
+            } catch (_:Exception) { null }
+        }
+    }
+    LaunchedEffect(Unit) {
         launch {
             remote = withContext(Dispatchers.IO) { api.loadRemoteConfig() }
             remoteLoaded = true
@@ -825,6 +868,53 @@ fun OrelApp() {
                         }
                     },
                     navigationIcon={ if(active!=null) IconButton(onClick={active=null}) { Icon(Icons.Default.ArrowBack,"Назад") } },
+                    actions={
+                        if(active==null && updateAvailable!=null) {
+                            TextButton(
+                                enabled=!downloadingUpdate,
+                                onClick={
+                                    val update=updateAvailable!!
+                                    downloadingUpdate=true
+                                    scope.launch {
+                                        try {
+                                            val manager=context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                                            val request=DownloadManager.Request(Uri.parse(update.second))
+                                                .setTitle("Обновление ОРЁЛ")
+                                                .setDescription("Загрузка версии ${update.first}")
+                                                .setMimeType("application/vnd.android.package-archive")
+                                                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
+                                                .setDestinationInExternalFilesDir(context,Environment.DIRECTORY_DOWNLOADS,"orel-update.apk")
+                                            val id=manager.enqueue(request)
+                                            val uri=withContext(Dispatchers.IO) {
+                                                var result:Uri?=null
+                                                repeat(360) {
+                                                    val cursor=manager.query(DownloadManager.Query().setFilterById(id))
+                                                    var status=DownloadManager.STATUS_FAILED
+                                                    cursor?.use { c ->
+                                                        if(c.moveToFirst()) {
+                                                            status=c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                                                            if(status==DownloadManager.STATUS_SUCCESSFUL) result=manager.getUriForDownloadedFile(id)
+                                                        }
+                                                    }
+                                                    if(result!=null || status==DownloadManager.STATUS_FAILED) return@withContext result
+                                                    delay(500)
+                                                }
+                                                result
+                                            }
+                                            if(uri==null) throw IOException("Не удалось загрузить обновление")
+                                            context.startActivity(
+                                                Intent(Intent.ACTION_VIEW)
+                                                    .setDataAndType(uri,"application/vnd.android.package-archive")
+                                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        } catch(e:Exception) {
+                                            error="Обновление: ${e.message ?: "ошибка загрузки"}"
+                                        } finally { downloadingUpdate=false }
+                                    }
+                                }
+                            ) { Text(if(downloadingUpdate) "Загрузка…" else "Обновить") }
+                        }
+                    },
                     colors=TopAppBarDefaults.topAppBarColors(containerColor=MaterialTheme.colorScheme.surface)
                 )
             }
