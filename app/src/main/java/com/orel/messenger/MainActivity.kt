@@ -994,7 +994,7 @@ fun OrelApp() {
                         }
                     }
                 } else {
-(Modifier.fillMaxWidth().padding(bottom=8.dp)) {
+if(currentCallId!=null) Card(modifier=Modifier.fillMaxWidth().padding(bottom=8.dp)) {
                         Column(Modifier.padding(10.dp)) {
                             Text(if(groupCall) "Групповой голосовой звонок · $callStatus" else if(callVideo) "Видеозвонок: $callStatus" else "Голосовой звонок: $callStatus")
                             if(callVideo) {
