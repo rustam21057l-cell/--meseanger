@@ -357,6 +357,7 @@ fun OrelApp() {
     var incomingCall by remember { mutableStateOf<CallSignal?>(null) }
     var seenSignalIds by remember { mutableStateOf(setOf<String>()) }
     var pendingCallMode by remember { mutableStateOf<Boolean?>(null) }
+    var pendingIncomingCall by remember { mutableStateOf<CallSignal?>(null) }
     fun launch(block:suspend ()->Unit) { scope.launch { busy=true; error=""; try { block() } catch(e:Exception){ error=e.message ?: "Ошибка" } finally { busy=false } } }
     fun makeRtc(callId:String,peerId:String,video:Boolean):OrelRtcEngine {
         val engine=OrelRtcEngine(context,
@@ -386,9 +387,22 @@ fun OrelApp() {
             messages=withContext(Dispatchers.IO) { api.messages(chatId) }
         }
     }
+    fun acceptIncoming(signal:CallSignal) {
+        launch {
+            val video=signal.payload.optBoolean("video")
+            val engine=makeRtc(signal.callId,signal.senderId,video)
+            currentCallId=signal.callId; currentPeerId=signal.senderId; callVideo=video; callStatus="Подключаемся…"
+            engine.setRemote(SessionDescription.Type.OFFER,signal.payload.optString("sdp"))
+            val answer=engine.createAnswer()
+            withContext(Dispatchers.IO) { api.sendSignal(signal.callId,signal.senderId,"answer",JSONObject().put("sdp",answer)); api.setCallStatus(signal.callId,"accepted") }
+        }
+    }
     val callPermissionLauncher=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         val mode=pendingCallMode; pendingCallMode=null
-        if(mode!=null && result.values.all{it}) startCall(mode) else if(mode!=null) error="Для звонка нужны разрешения на микрофон и камеру"
+        val incoming=pendingIncomingCall; pendingIncomingCall=null
+        if(result.values.all{it}) {
+            if(incoming!=null) acceptIncoming(incoming) else if(mode!=null) startCall(mode)
+        } else if(mode!=null || incoming!=null) error="Для звонка нужны разрешения на микрофон и камеру"
     }
     fun requestCall(video:Boolean) {
         val needed=if(video) arrayOf(android.Manifest.permission.RECORD_AUDIO,android.Manifest.permission.CAMERA) else arrayOf(android.Manifest.permission.RECORD_AUDIO)
@@ -497,14 +511,10 @@ fun OrelApp() {
             text={Text(if(incomingCall!!.payload.optBoolean("video")) "Видеозвонок" else "Голосовой звонок")},
             confirmButton={TextButton(onClick={
                 val signal=incomingCall!!; incomingCall=null
-                launch {
-                    val video=signal.payload.optBoolean("video")
-                    val engine=makeRtc(signal.callId,signal.senderId,video)
-                    currentCallId=signal.callId; currentPeerId=signal.senderId; callVideo=video; callStatus="Подключаемся…"
-                    engine.setRemote(SessionDescription.Type.OFFER,signal.payload.optString("sdp"))
-                    val answer=engine.createAnswer()
-                    withContext(Dispatchers.IO) { api.sendSignal(signal.callId,signal.senderId,"answer",JSONObject().put("sdp",answer)); api.setCallStatus(signal.callId,"accepted") }
-                }
+                val video=signal.payload.optBoolean("video")
+                val needed=if(video) arrayOf(android.Manifest.permission.RECORD_AUDIO,android.Manifest.permission.CAMERA) else arrayOf(android.Manifest.permission.RECORD_AUDIO)
+                if(needed.all{ContextCompat.checkSelfPermission(context,it)==PackageManager.PERMISSION_GRANTED}) acceptIncoming(signal)
+                else { pendingIncomingCall=signal; callPermissionLauncher.launch(needed) }
             }) { Text("Принять") }},
             dismissButton={TextButton(onClick={
                 val signal=incomingCall!!; incomingCall=null
