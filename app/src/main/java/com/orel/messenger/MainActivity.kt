@@ -226,9 +226,9 @@ fun OrelApp() {
         while(true) { try { messages=withContext(Dispatchers.IO){api.messages(id)} } catch(e:Exception){ error=e.message ?: "Ошибка" }; delay(3000) }
     }
     MaterialTheme(colorScheme=darkColorScheme(
-        primary=remote.color(remote.primaryColor,0xFF69B7FF),
-        background=remote.color(remote.backgroundColor,0xFF101820),
-        surface=remote.color(remote.surfaceColor,0xFF17232D)
+        primary=remote.color(remote.primaryColor,0xFF69B7FF.toInt()),
+        background=remote.color(remote.backgroundColor,0xFF101820.toInt()),
+        surface=remote.color(remote.surfaceColor,0xFF17232D.toInt())
     )) {
         Scaffold(topBar={ TopAppBar(title={ Text(if(active!=null) active!!.title else remote.appName, color=MaterialTheme.colorScheme.onSurface) }, navigationIcon={ if(active!=null) IconButton(onClick={active=null}) { Icon(Icons.Default.ArrowBack,"Назад") } }) }) { pad ->
             Column(Modifier.fillMaxSize().padding(pad).padding(16.dp)) {
