@@ -30,7 +30,7 @@
       <button id="profile-button" class="icon-button" aria-label="Меню">☰</button>
       <div id="profile-menu" class="popup-menu hidden">
         <button data-action="profile">👤 Мой профиль</button><button data-action="settings">⚙️ Настройки</button>
-        <button data-action="new-channel">📢 Создать канал</button><button data-action="new-group">👥 Создать группу</button>
+        <button data-action="new-channel">📢 Создать канал</button><button data-action="new-group">👥 Создать группу</button><button data-action="invite">✉️ Пригласить друга</button>
         <button data-action="native">☎️ Звонки и медиа</button><button data-action="logout">↪ Выйти</button>
       </div>
     </header>
@@ -41,11 +41,11 @@
     </nav>
     <div class="list-heading"><span id="list-title">СООБЩЕНИЯ</span><button id="new-chat" class="text-button">＋ Новый чат</button></div>
     <div id="chat-list" class="chat-list"><div class="loading">Загружаем…</div></div>
-    <footer class="side-footer"><span class="online-dot"></span><span id="side-user">Вы в сети</span><button id="archive-filter" class="text-button">Архив</button></footer>
+    <footer class="side-footer"><span class="online-dot"></span><span id="side-user">Вы в сети</span><button id="archive-filter" class="text-button">Архив</button></footer><nav class="mobile-dock" aria-label="Основная навигация"><button class="dock-item active" data-dock="all"><span>▤</span><small>Чаты</small></button><button class="dock-item" data-dock="channels"><span>◉</span><small>Каналы</small></button><button class="dock-item" data-dock="people"><span>⌕</span><small>Люди</small></button><button class="dock-item" data-dock="invite"><span>↗</span><small>Звать</small></button><button class="dock-item" data-dock="settings"><span>⚙</span><small>Настройки</small></button></nav>
   </aside>
 
   <section class="conversation">
-    <div id="empty-state" class="empty-state"><div class="empty-orbit"><span>О</span></div><h2>Твоя связь начинается здесь</h2><p>Выбери чат, найди человека или открой интересный канал.</p><div class="quick-actions"><button id="quick-channel">📢 Найти каналы</button><button id="quick-settings">⚙️ Настройки</button></div></div>
+    <div id="empty-state" class="empty-state"><div class="empty-orbit"><span>О</span></div><h2>Твоя связь начинается здесь</h2><p>Выбери чат, найди человека или открой интересный канал.</p><div class="quick-actions"><button id="quick-channel">📢 Найти каналы</button><button id="quick-invite">✉️ Пригласить друга</button><button id="quick-settings">⚙️ Настройки</button></div></div>
     <div id="chat-view" class="chat-view hidden">
       <header class="chat-header"><button id="back-to-list" class="icon-button mobile-back" aria-label="Назад">‹</button><div id="chat-avatar" class="avatar">О</div><div class="chat-heading"><b id="chat-title">Чат</b><small id="chat-subtitle">переписка</small></div><div class="header-actions"><button id="chat-search-toggle" class="icon-button" aria-label="Поиск">⌕</button><button id="chat-call" class="icon-button" aria-label="Звонок">☎</button><button id="chat-more" class="icon-button" aria-label="Ещё">⋯</button></div></header>
       <div id="message-search-wrap" class="message-search hidden"><input id="message-search" placeholder="Найти в переписке…"><button id="message-search-close">×</button></div>
